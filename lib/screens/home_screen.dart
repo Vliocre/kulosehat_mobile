@@ -450,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         return SizedBox(
-          height: 220,
+          height: 252,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: articles.length.clamp(0, 4),
@@ -590,15 +590,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     const SizedBox(height: 6),
 
-                    Expanded(
-                      child: Text(
-                        excerpt,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF677C86),
-                        ),
+                    Text(
+                      excerpt,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF677C86),
+                        height: 1.35,
                       ),
                     ),
                   ],
