@@ -47,14 +47,11 @@ jobs:
         run: |
           flutter build apk \
             --release \
-            --split-per-abi \
-            --dart-define=FLUTTER_BUILD_NAME=${{ github.ref_name }} \
-            --dart-define=FLUTTER_BUILD_NUMBER=${{ github.run_number }}
+            --split-per-abi
         env:
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PATH: android/app/kulosehat.jks
 
       - name: Rename APKs
         run: |
