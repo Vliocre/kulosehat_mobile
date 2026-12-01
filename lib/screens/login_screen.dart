@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
 import '../widgets/figma_loading_indicator.dart';
 import '../widgets/helavio_customer_service.dart';
 import '../widgets/helavio_feature_icon.dart';
 import '../widgets/helavio_welcome_hero.dart';
+import '../widgets/turnstile_captcha_widget.dart';
 import 'bmi_calculator_screen.dart';
 import 'explore_screen.dart';
 
@@ -25,13 +27,51 @@ class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _confirm = TextEditingController();
   final _form = GlobalKey<FormState>();
+  final _turnstileController = TurnstileCaptchaController();
   bool _sheet = false, _register = false, _obscure = true, _away = false;
+  bool _captchaRequired = false;
+  bool _captchaLoading = false;
+  String? _captchaWidgetUrl;
+  String? _turnstileToken;
   String? _error;
 
-  void _openLogin() => setState(() {
-    _sheet = true;
-    _error = null;
-  });
+  @override
+  void initState() {
+    super.initState();
+    _ensureCaptchaConfig();
+  }
+
+  Future<void> _ensureCaptchaConfig({bool force = false}) async {
+    if (_captchaLoading) return;
+    if (!force && _captchaRequired && _captchaWidgetUrl != null) return;
+    if (mounted) {
+      setState(() => _captchaLoading = true);
+    }
+    final config = await context.read<AuthProvider>().fetchCaptchaConfig();
+    if (!mounted) return;
+    final enabled = config['enabled'] == true;
+    final rawUrl = config['widget_url']?.toString() ?? '';
+    final normalized = ApiService.resolveApiMediaUrl(rawUrl);
+    setState(() {
+      _captchaLoading = false;
+      _captchaRequired = enabled;
+      _captchaWidgetUrl = enabled
+          ? (normalized.isNotEmpty
+                ? normalized
+                : '${ApiService.webBaseUrl}/captcha/turnstile')
+          : null;
+    });
+  }
+
+  void _openLogin() {
+    setState(() {
+      _sheet = true;
+      _error = null;
+    });
+    if (_register && !_captchaRequired) {
+      _ensureCaptchaConfig(force: true);
+    }
+  }
   void _close() {
     if (context.read<AuthProvider>().isLoading) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -41,6 +81,14 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     final auth = context.read<AuthProvider>();
     if (auth.isLoading || !(_form.currentState?.validate() ?? false)) return;
+    if (_register &&
+        _captchaRequired &&
+        (_turnstileToken == null || _turnstileToken!.isEmpty)) {
+      setState(
+        () => _error = 'Selesaikan verifikasi keamanan terlebih dahulu.',
+      );
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _error = null);
     final navigator = Navigator.of(context);
@@ -50,13 +98,26 @@ class _LoginScreenState extends State<LoginScreen> {
             _email.text.trim(),
             _password.text,
             _confirm.text,
+            turnstileToken: _turnstileToken,
           )
         : await auth.loginWithEmail(_email.text.trim(), _password.text);
     if (!mounted) return;
     if (ok) {
       if (navigator.canPop()) navigator.pop();
     } else {
-      setState(() => _error = auth.errorMessage ?? 'Silakan coba lagi.');
+      final msg = auth.errorMessage ?? 'Silakan coba lagi.';
+      final serverNeedsCaptcha = msg.toLowerCase().contains('captcha');
+      if ((_register && _captchaRequired) || serverNeedsCaptcha) {
+        _turnstileToken = null;
+        _turnstileController.reset();
+      }
+      setState(() {
+        if (serverNeedsCaptcha) {
+          _captchaRequired = true;
+          _captchaWidgetUrl ??= '${ApiService.webBaseUrl}/captcha/turnstile';
+        }
+        _error = msg;
+      });
     }
   }
 
@@ -143,13 +204,13 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         child: Scaffold(
           resizeToAvoidBottomInset: false,
-          backgroundColor: const Color(0xFF19B5A1),
+          backgroundColor: const Color(0xFF0B6357),
           body: SafeArea(
             child: Stack(
               children: [
                 Positioned.fill(
                   child: ColoredBox(
-                    color: Colors.white,
+                    color: const Color(0xFFF4F8F7),
                     child: LayoutBuilder(
                       builder: (context, box) {
                         // Fit content without scrolling, but paint the background
@@ -168,7 +229,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               height: 510 * scale,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF19B5A1),
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF0B6357),
+                                      Color(0xFF0F796B),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
                                   borderRadius: BorderRadius.circular(
                                     155 * scale,
                                   ),
@@ -543,11 +611,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           onPressed: busy
                               ? null
-                              : () => setState(() {
-                                  _register = !_register;
-                                  _error = null;
-                                  _form.currentState?.reset();
-                                }),
+                              : () {
+                                  setState(() {
+                                    _register = !_register;
+                                    _error = null;
+                                    _turnstileToken = null;
+                                    _form.currentState?.reset();
+                                  });
+                                  if (_register) {
+                                    _ensureCaptchaConfig(force: !_captchaRequired);
+                                  }
+                                },
                           child: Text(_register ? 'Login' : 'Daftar'),
                         ),
                       ),
@@ -589,6 +663,44 @@ class _LoginScreenState extends State<LoginScreen> {
                     Icons.lock_outline,
                     secret: true,
                   ),
+                  if (_captchaRequired && _captchaWidgetUrl != null) ...[
+                    const SizedBox(height: 14),
+                    TurnstileCaptchaWidget(
+                      widgetUrl: _captchaWidgetUrl!,
+                      controller: _turnstileController,
+                      compact: true,
+                      onTokenChanged: (token) {
+                        setState(() {
+                          _turnstileToken = token;
+                          if (token != null &&
+                              token.isNotEmpty &&
+                              _error ==
+                                  'Selesaikan verifikasi keamanan terlebih dahulu.') {
+                            _error = null;
+                          }
+                        });
+                      },
+                    ),
+                  ] else if (_captchaLoading) ...[
+                    const SizedBox(height: 14),
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _teal,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Memuat verifikasi keamanan...',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
                 if (_error != null)
                   Padding(

@@ -14,8 +14,24 @@ class AuthProvider with ChangeNotifier {
   Map<String, dynamic>? user;
   String? avatarPath;
 
+  bool get isPremium => user?['is_premium'] == true;
+  String? get premiumUntil => user?['premium_until']?.toString();
+
   AuthProvider({ApiService? api}) : _api = api ?? ApiService() {
     _loadSession();
+  }
+
+  Future<Map<String, dynamic>> fetchCaptchaConfig() async {
+    try {
+      return await _api.getCaptchaConfig().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      return const {'enabled': false};
+    }
+  }
+
+  Future<void> refreshProfile() async {
+    await _refreshUserFromProfile();
+    notifyListeners();
   }
 
   Future<void> _loadSession() async {
@@ -109,15 +125,21 @@ class AuthProvider with ChangeNotifier {
     String name,
     String email,
     String password,
-    String confirm,
-  ) async {
+    String confirm, {
+    String? turnstileToken,
+  }) async {
     if (isLoading) return false;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
 
     try {
-      final data = await _api.register(name, email, password);
+      final data = await _api.register(
+        name,
+        email,
+        password,
+        turnstileToken: turnstileToken,
+      );
       if (data['success'] == true || _hasAuthToken(data)) {
         token = await _api.getToken();
         await _refreshUserFromProfile(
@@ -286,10 +308,6 @@ class AuthProvider with ChangeNotifier {
   }
 
   String _extractError(Map<String, dynamic> data) {
-    if (data['message'] is String && (data['message'] as String).isNotEmpty) {
-      return data['message'] as String;
-    }
-
     if (data['errors'] is Map<String, dynamic>) {
       final errors = data['errors'] as Map<String, dynamic>;
       if (errors.isNotEmpty) {
@@ -298,6 +316,10 @@ class AuthProvider with ChangeNotifier {
           return first.first.toString();
         }
       }
+    }
+
+    if (data['message'] is String && (data['message'] as String).isNotEmpty) {
+      return data['message'] as String;
     }
 
     return 'Terjadi kesalahan.';

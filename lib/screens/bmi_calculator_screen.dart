@@ -1,1013 +1,1124 @@
 import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
-
-import '../widgets/figma_loading_indicator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../theme/helavio_theme.dart';
 import 'explore_screen.dart';
 
-/// Figma frames 234:173, 214:823, 214:809 and 234:108 (393 × 852).
-/// The parent owns the 56px navigation; this screen owns the 796px body.
+/// Figma 2142:903 (Kalkulator BMI - Input) & 2142:904 (Kalkulator BMI - Hasil).
 class BmiCalculatorScreen extends StatefulWidget {
-  const BmiCalculatorScreen({super.key});
+  const BmiCalculatorScreen({super.key, this.onOpenArticles});
+
+  final VoidCallback? onOpenArticles;
 
   @override
   State<BmiCalculatorScreen> createState() => _BmiCalculatorScreenState();
 }
 
 class _BmiCalculatorScreenState extends State<BmiCalculatorScreen> {
-  static const _ink = Color(0xFF005C4F);
-  static const _teal = Color(0xFF00937F);
-  static const _heightTrackLength = 273.0;
-  static const _heightThumbLength = 31.0;
-  static const _heightThumbTravel = _heightTrackLength - _heightThumbLength;
-  // Track starts 15 design pixels below the gesture area's top edge.
-  static const _heightThumbStartCenter = 15 + _heightThumbLength / 2;
-  double _height = 200, _weight = 200;
-  int _age = 18;
-  bool _male = true, _kg = true, _cm = true;
-  bool _result = false, _calculating = false;
+  bool _isMale = true;
+  bool _isKg = true;
+  bool _isCm = true;
+  double _weightKg = 65;
+  double _heightCm = 170;
+  int _age = 24;
+  bool _showResult = false;
 
-  double get _bmi => _weight / math.pow(_height / 100, 2);
-  int get _category => _bmi < 18.5
-      ? 0
-      : _bmi < 25
-      ? 1
-      : _bmi < 30
-      ? 2
-      : 3;
-  static const _names = [
-    'Berat Badan Kurang',
-    'Normal',
-    'Kelebihan Berat Badan',
-    'Obesitas',
-  ];
-  static const _colors = [
-    Color(0xFF6380FF),
-    Color(0xFF15FF24),
-    Color(0xFFBDFF59),
-    Color(0xFFFF4B4E),
-  ];
+  double get _bmi {
+    final meters = _heightCm / 100;
+    if (meters <= 0) return 0;
+    return _weightKg / (meters * meters);
+  }
 
-  String _number(double value) => value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(1);
-  String get _weightText => _number(_kg ? _weight : _weight * 2.2046226218);
-  String get _heightText =>
-      _cm ? _number(_height) : (_height / 30.48).toStringAsFixed(2);
+  double get _minIdealKg {
+    final meters = _heightCm / 100;
+    return 18.5 * meters * meters;
+  }
 
-  Future<void> _edit(String field) async {
-    final isWeight = field == 'weight', isHeight = field == 'height';
-    final title = isWeight
-        ? 'Berat badan'
-        : isHeight
-        ? 'Tinggi badan'
-        : 'Usia';
-    final unit = isWeight
-        ? (_kg ? 'kg' : 'lb')
-        : isHeight
-        ? (_cm ? 'cm' : 'ft')
-        : 'tahun';
-    final controller = TextEditingController(
-      text: isWeight
-          ? _weightText
-          : isHeight
-          ? _heightText
-          : '$_age',
+  double get _maxIdealKg {
+    final meters = _heightCm / 100;
+    return 24.9 * meters * meters;
+  }
+
+  double get _displayWeight => _isKg ? _weightKg : _weightKg * 2.20462;
+  double get _displayHeight => _isCm ? _heightCm : _heightCm / 30.48;
+
+  String get _ageStage {
+    if (_age < 13) return 'Anak';
+    if (_age < 18) return 'Remaja';
+    if (_age < 60) return 'Dewasa';
+    return 'Lansia';
+  }
+
+  (String label, String title, String advice, Color badgeBg, Color badgeFg)
+  get _category {
+    final v = _bmi;
+    if (v < 18.5) {
+      return (
+        'Berat Badan Kurang',
+        'Berat badan perlu ditingkatkan',
+        'Perbanyak asupan protein, karbohidrat kompleks, serta jadwal makan teratur dan latihan kekuatan ringan.',
+        const Color(0xFFE0F2FE),
+        const Color(0xFF0369A1),
+      );
+    }
+    if (v < 25.0) {
+      return (
+        'Berat Normal',
+        'Berat badan kamu ideal',
+        'Pertahankan pola makan bergizi seimbang, cukup tidur, dan aktivitas fisik rutin minimal 30 menit sehari.',
+        HelavioColors.successSoft,
+        HelavioColors.successInk,
+      );
+    }
+    if (v < 30.0) {
+      return (
+        'Kelebihan Berat Badan',
+        'Mulai atur pola makan dan aktivitas',
+        'Kurangi minuman manis, perbanyak serat sayur serta buah, dan lakukan olahraga aerobik teratur.',
+        HelavioColors.warningSoft,
+        HelavioColors.warningInk,
+      );
+    }
+    return (
+      'Obesitas',
+      'Disarankan konsultasi dokter gizi',
+      'Diskusikan rencana penurunan berat badan yang aman bersama dokter untuk menjaga kesehatan jantung dan metabolisme.',
+      HelavioColors.dangerSoft,
+      HelavioColors.dangerInk,
     );
-    String? error;
-    final route = DialogRoute<double>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, update) {
-          void save() {
-            final parsed = double.tryParse(
-              controller.text.trim().replaceAll(',', '.'),
-            );
-            final metric = parsed == null
-                ? null
-                : isWeight
-                ? parsed / (_kg ? 1 : 2.2046226218)
-                : isHeight
-                ? parsed * (_cm ? 1 : 30.48)
-                : parsed;
-            final valid =
-                metric != null &&
-                metric.isFinite &&
-                (isWeight
-                    ? metric >= 20 && metric <= 300
-                    : isHeight
-                    ? metric >= 100 && metric <= 250
-                    : metric >= 18 &&
-                          metric <= 120 &&
-                          metric == metric.roundToDouble());
-            if (!valid) {
-              update(
-                () => error = isWeight
-                    ? 'Masukkan berat setara 20–300 kg.'
-                    : isHeight
-                    ? 'Masukkan tinggi setara 100–250 cm.'
-                    : 'Kalkulator BMI dewasa: usia 18–120 tahun.',
-              );
-              return;
-            }
-            Navigator.pop(dialogContext, metric);
-          }
-
-          return AlertDialog(
-            title: Text(title),
-            content: TextField(
-              key: const ValueKey('bmi-edit-input'),
-              controller: controller,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(suffixText: unit, errorText: error),
-              onSubmitted: (_) => save(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Batal'),
-              ),
-              TextButton(onPressed: save, child: const Text('Simpan')),
-            ],
-          );
-        },
-      ),
-    );
-    final value = await Navigator.of(context).push(route);
-    await route.completed;
-    controller.dispose();
-    if (!mounted || value == null) return;
-    setState(() {
-      if (isWeight) {
-        _weight = value;
-      } else if (isHeight) {
-        _height = value;
-      } else {
-        _age = value.toInt();
-      }
-    });
   }
 
   Future<void> _calculate() async {
-    if (_calculating) return;
-    setState(() => _calculating = true);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final route = DialogRoute<void>(
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cat = _category.$1;
+      await prefs.setString(
+        'helavio_last_bmi',
+        '${_bmi.toStringAsFixed(1)} ($cat)',
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _showResult = true);
+  }
+
+  Future<void> _editNumber({
+    required String title,
+    required String initialValue,
+    required ValueChanged<double> onSaved,
+  }) async {
+    final controller = TextEditingController(text: initialValue);
+    final result = await showDialog<double>(
       context: context,
-      useSafeArea: false,
-      barrierDismissible: false,
-      barrierColor: Colors.black.withValues(alpha: .51),
-      builder: (context) => PopScope(
-        canPop: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = math.min(constraints.maxWidth / 393, 1.5);
-            return Stack(
-              children: [
-                Positioned(
-                  left: (constraints.maxWidth - 393 * scale) / 2 + 166 * scale,
-                  top: 334 * scale,
-                  width: 65 * scale,
-                  height: 65 * scale,
-                  child: const FittedBox(
-                    child: FigmaLoadingIndicator(key: ValueKey('bmi-loading')),
-                  ),
-                ),
-              ],
-            );
-          },
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          autofocus: true,
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = double.tryParse(
+                controller.text.trim().replaceAll(',', '.'),
+              );
+              if (parsed != null && parsed > 0) {
+                Navigator.pop(ctx, parsed);
+              }
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
       ),
     );
-    navigator.push(route);
-    // BMI is calculated locally; this brief presentation never waits on the API.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (route.isActive) navigator.removeRoute(route);
-    if (!mounted) return;
-    setState(() {
-      _calculating = false;
-      _result = true;
-    });
+    controller.dispose();
+    if (result != null && mounted) {
+      setState(() => onSaved(result));
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = math.min(constraints.maxWidth / 393, 1.5);
-        final inset = MediaQuery.paddingOf(context).top / scale;
-        final designHeight = math.max(
-          760.0 + inset,
-          constraints.maxHeight / scale,
-        );
-        return ColoredBox(
-          color: const Color(0xFFF3F8F7),
-          child: SingleChildScrollView(
-            child: SizedBox(
-              width: constraints.maxWidth,
-              height: designHeight * scale,
-              child: FittedBox(
-                alignment: Alignment.topCenter,
-                child: SizedBox(
-                  width: 393,
-                  height: designHeight,
-                  child: DefaultTextStyle(
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      color: _ink,
-                      fontSize: 14,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: HelavioColors.canvas,
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: _showResult ? _buildResultView() : _buildInputView(),
+      ),
+    );
+  }
+
+  Widget _buildInputView() {
+    return ListView(
+      key: const ValueKey('bmi-input-view'),
+      padding: const EdgeInsets.only(bottom: 104),
+      children: [
+        Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: HelavioColors.headerGradient,
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+          ),
+          child: const SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, 34),
+              child: Column(
+                children: [
+                  Text(
+                    'Kalkulator BMI',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
                     ),
-                    child: Stack(
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Kenali tubuhmu, mulai dari langkah kecil.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFFD5F2EC)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Transform.translate(
+          offset: const Offset(0, -18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _GenderCard(
+                        label: 'Laki-Laki',
+                        selected: _isMale,
+                        icon: Icons.male_rounded,
+                        onTap: () => setState(() => _isMale = true),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _GenderCard(
+                        label: 'Perempuan',
+                        selected: !_isMale,
+                        icon: Icons.female_rounded,
+                        onTap: () => setState(() => _isMale = false),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          children: [
+                            _buildWeightCard(),
+                            const SizedBox(height: 12),
+                            _buildAgeCard(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: _buildHeightCard()),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  height: 50,
+                  child: FilledButton(
+                    key: const ValueKey('bmi-calculate-button'),
+                    onPressed: _calculate,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: HelavioColors.tealDark,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'Hitung BMI Sekarang',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 14,
+                      color: HelavioColors.muted,
+                    ),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Ketuk angka untuk ketik manual, atau geser pengukur tinggi.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: HelavioColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWeightCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: HelavioColors.cardShadow,
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Berat',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: HelavioColors.ink,
+                ),
+              ),
+              const Spacer(),
+              _UnitToggle(
+                first: 'KG',
+                second: 'LB',
+                firstActive: _isKg,
+                onChanged: (v) => setState(() => _isKg = v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => _editNumber(
+              title: _isKg ? 'Berat Badan (kg)' : 'Berat Badan (lb)',
+              initialValue: _displayWeight.round().toString(),
+              onSaved: (val) {
+                final kg = _isKg ? val : val / 2.20462;
+                _weightKg = kg.clamp(20, 250);
+              },
+            ),
+            child: Column(
+              children: [
+                Text(
+                  _displayWeight.round().toString(),
+                  style: const TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    color: HelavioColors.ink,
+                    height: 1.05,
+                  ),
+                ),
+                Text(
+                  _isKg ? 'kg' : 'lb',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: HelavioColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _StepButton(
+                  icon: Icons.remove_rounded,
+                  filled: false,
+                  onTap: () => setState(
+                    () => _weightKg = (_weightKg - 1).clamp(20, 250),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StepButton(
+                  icon: Icons.add_rounded,
+                  filled: true,
+                  onTap: () => setState(
+                    () => _weightKg = (_weightKg + 1).clamp(20, 250),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAgeCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: HelavioColors.cardShadow,
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Usia',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: HelavioColors.ink,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: HelavioColors.softTint,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _ageStage,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: HelavioColors.tealDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          GestureDetector(
+            onTap: () => _editNumber(
+              title: 'Usia (tahun)',
+              initialValue: '$_age',
+              onSaved: (val) => _age = val.round().clamp(5, 110),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  '$_age',
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    color: HelavioColors.ink,
+                    height: 1.05,
+                  ),
+                ),
+                const Text(
+                  'tahun',
+                  style: TextStyle(fontSize: 12, color: HelavioColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _StepButton(
+                  icon: Icons.remove_rounded,
+                  filled: false,
+                  onTap: () => setState(() => _age = (_age - 1).clamp(5, 110)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StepButton(
+                  icon: Icons.add_rounded,
+                  filled: true,
+                  onTap: () => setState(() => _age = (_age + 1).clamp(5, 110)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeightCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: HelavioColors.cardShadow,
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Tinggi',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: HelavioColors.ink,
+                ),
+              ),
+              const Spacer(),
+              _UnitToggle(
+                first: 'CM',
+                second: 'FT',
+                firstActive: _isCm,
+                onChanged: (v) => setState(() => _isCm = v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => _editNumber(
+                      title: _isCm ? 'Tinggi Badan (cm)' : 'Tinggi Badan (ft)',
+                      initialValue: _isCm
+                          ? _heightCm.round().toString()
+                          : _displayHeight.toStringAsFixed(1),
+                      onSaved: (val) {
+                        final cm = _isCm ? val : val * 30.48;
+                        _heightCm = cm.clamp(100, 230);
+                      },
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: 0,
-                          height: 164 + inset,
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              borderRadius: BorderRadius.vertical(
-                                bottom: Radius.circular(30),
-                              ),
-                              gradient: LinearGradient(
-                                begin: Alignment.topRight,
-                                end: Alignment.bottomLeft,
-                                colors: [Color(0xFF0F796B), Color(0xFF19B5A1)],
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Color(0x40000000),
-                                  offset: Offset(0, 3),
-                                  blurRadius: 8.7,
-                                ),
-                              ],
-                            ),
+                        Text(
+                          _isCm
+                              ? _heightCm.round().toString()
+                              : _displayHeight.toStringAsFixed(1),
+                          style: const TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            color: HelavioColors.ink,
                           ),
                         ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: inset,
-                          height: 69,
-                          child: const Center(
-                            child: Text(
-                              'Kalkulator BMI',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                              ),
-                            ),
+                        Text(
+                          _isCm ? 'cm' : 'ft',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: HelavioColors.muted,
                           ),
                         ),
-                        Positioned(
-                          left: 0,
-                          top: inset,
-                          width: 393,
-                          height: 760,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: _result
-                                ? [
-                                    _surface(18, 106, 357, 292),
-                                    ..._resultWidgets(),
-                                    _intro(true),
-                                  ]
-                                : [
-                                    _intro(false),
-                                    ..._inputWidgets().map((widget) {
-                                      final p = widget as Positioned;
-                                      return Positioned(
-                                        left: p.left! - 5,
-                                        top: p.top! - 20,
-                                        width: p.width,
-                                        height: p.height,
-                                        child: p.child,
-                                      );
-                                    }),
-                                  ],
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Ketuk ubah',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: HelavioColors.teal,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
-        );
-      },
-    ),
-  );
-
-  List<Widget> _inputWidgets() => [
-    _surface(23, 240, 176, 154),
-    _surface(23, 416, 176, 158),
-    _surface(217, 240, 166, 334),
-    ..._gender(true, 28),
-    ..._gender(false, 228),
-    _text('Berat', 77, 262, 14),
-    _text('Usia', 80, 460, 14),
-    _text('Tinggi', 281, 262, 14),
-    _at(
-      45,
-      286,
-      94,
-      52,
-      _tap(
-        'weight',
-        'Ubah berat badan',
-        () => _edit('weight'),
-        Center(child: Text(_weightText, style: const TextStyle(fontSize: 36))),
-      ),
-    ),
-    _at(
-      44,
-      484,
-      96,
-      52,
-      _tap(
-        'age',
-        'Ubah usia',
-        () => _edit('age'),
-        Center(child: Text('$_age', style: const TextStyle(fontSize: 36))),
-      ),
-    ),
-    _box(140, 290, 2, 44, const Color(0xFF8C8C8C), 3),
-    _box(139, 488, 2, 44, const Color(0xFF8C8C8C), 3),
-    _at(
-      140,
-      288,
-      48,
-      48,
-      _tap('weight-plus', 'Tambah berat badan', () {
-        setState(
-          () => _weight = math.min(300, _weight + (_kg ? 1 : 1 / 2.2046226218)),
-        );
-      }, Center(child: _svg('plus', 24, 24))),
-    ),
-    _at(
-      139,
-      486,
-      48,
-      48,
-      _tap('age-plus', 'Tambah usia', () {
-        setState(() => _age = math.min(120, _age + 1));
-      }, Center(child: _svg('plus', 24, 24))),
-    ),
-    _units(64, 343, 'KG', 'LB', _kg, (value) => setState(() => _kg = value)),
-    _at(
-      240,
-      383,
-      96,
-      52,
-      _tap(
-        'height',
-        'Ubah tinggi badan',
-        () => _edit('height'),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(_heightText, style: TextStyle(fontSize: _cm ? 36 : 30)),
-        ),
-      ),
-    ),
-    _text(
-      _cm ? 'CM' : 'FT',
-      240,
-      431,
-      14,
-      color: const Color(0xFF7D7D7D),
-      weight: FontWeight.w500,
-    ),
-    _units(240, 508, 'CM', 'FT', _cm, (value) => setState(() => _cm = value)),
-    _box(
-      343,
-      279,
-      15,
-      _heightTrackLength,
-      _teal,
-      11,
-      key: const ValueKey('bmi-height-track'),
-    ),
-    for (final y in [287.0, 374.0, 459.0, 544.0]) _asset('tick', 366, y, 10, 1),
-    _box(
-      340,
-      279 + (250 - _height) / 150 * _heightThumbTravel,
-      21,
-      _heightThumbLength,
-      const Color(0xFF00D9BB),
-      11,
-      key: const ValueKey('bmi-height-thumb'),
-    ),
-    _at(
-      327,
-      264,
-      48,
-      303,
-      Semantics(
-        label: 'Tinggi badan',
-        value: '${_number(_height)} cm',
-        increasedValue: '${_number(math.min(250, _height + 1))} cm',
-        decreasedValue: '${_number(math.max(100, _height - 1))} cm',
-        onIncrease: () => setState(() => _height = math.min(250, _height + 1)),
-        onDecrease: () => setState(() => _height = math.max(100, _height - 1)),
-        child: GestureDetector(
-          key: const ValueKey('bmi-height-slider'),
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragUpdate: (details) => _slide(details.localPosition.dy),
-          onTapDown: (details) => _slide(details.localPosition.dy),
-        ),
-      ),
-    ),
-    _button('Hitung Sekarang', 28, 608, 350, 58, 20, 18, _calculate),
-    _at(
-      37,
-      689,
-      332,
-      48,
-      const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.touch_app_outlined, size: 20, color: Color(0xFF64958C)),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Ketuk angka untuk mengubah data.\nGeser pengukur untuk menyesuaikan tinggi.',
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.5,
-                color: Color(0xFF6C8983),
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  ];
-
-  void _slide(double y) => setState(
-    () => _height =
-        (250 - (y - _heightThumbStartCenter) / _heightThumbTravel * 150)
-            .clamp(100, 250)
-            .roundToDouble(),
-  );
-
-  Widget _intro(bool result) => _at(
-    24,
-    65,
-    345,
-    26,
-    Text(
-      result
-          ? 'Ringkasan tubuhmu, dalam satu pandangan.'
-          : 'Kenali tubuhmu. Mulai dari langkah kecil.',
-      textAlign: TextAlign.center,
-      style: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w400,
-        color: Color(0xFFD7F5EE),
-      ),
-    ),
-  );
-
-  Widget _surface(double x, double y, double width, double height) => _at(
-    x,
-    y,
-    width,
-    height,
-    DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFE0EEE9)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0D0F796B),
-            blurRadius: 20,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  List<Widget> _gender(bool male, double x) {
-    final selected = male == _male;
-    return [
-      _at(
-        x,
-        119,
-        150,
-        94,
-        Semantics(
-          selected: selected,
-          child: _tap(
-            male ? 'male' : 'female',
-            male ? 'Laki-Laki' : 'Perempuan',
-            () => setState(() => _male = male),
-            AnimatedContainer(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: selected ? const Color(0xFFE4F8F2) : Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: selected
-                      ? const Color(0xFF19B5A1)
-                      : const Color(0xFFE0EEE9),
-                  width: selected ? 2 : 1,
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x120F796B),
-                    blurRadius: 16,
-                    offset: Offset(0, 5),
-                  ),
-                ],
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        male ? Icons.male_rounded : Icons.female_rounded,
-                        size: 30,
-                        color: selected ? _ink : const Color(0xFF879E99),
+                SizedBox(
+                  width: 44,
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: HelavioColors.tealDark,
+                        inactiveTrackColor: HelavioColors.softTint,
+                        thumbColor: HelavioColors.tealDark,
+                        trackHeight: 6,
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          male ? 'Laki-Laki' : 'Perempuan',
+                      child: Slider(
+                        min: 100,
+                        max: 230,
+                        value: _heightCm.clamp(100, 230),
+                        onChanged: (v) => setState(() => _heightCm = v),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResultView() {
+    final (label, title, advice, badgeBg, badgeFg) = _category;
+    final minIdeal = _minIdealKg.toStringAsFixed(1).replaceAll('.', ',');
+    final maxIdeal = _maxIdealKg.toStringAsFixed(1).replaceAll('.', ',');
+
+    return ListView(
+      key: const ValueKey('bmi-result-view'),
+      padding: const EdgeInsets.only(bottom: 104),
+      children: [
+        Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: HelavioColors.headerGradient,
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 16, 30),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => setState(() => _showResult = false),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      color: Colors.white,
+                      size: 19,
+                    ),
+                  ),
+                  const Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          'Hasil BMI',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Ringkasan indeks massa tubuhmu',
                           style: TextStyle(
                             fontSize: 12,
-                            color: selected ? _ink : const Color(0xFF879E99),
+                            color: Color(0xFFD5F2EC),
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 40),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Transform.translate(
+          offset: const Offset(0, -18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: HelavioColors.cardShadow,
+                  ),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: 210,
+                        height: 112,
+                        child: CustomPaint(
+                          painter: _BmiGaugePainter(bmi: _bmi),
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Text(
+                              _bmi.toStringAsFixed(1),
+                              key: const ValueKey('bmi-result-score'),
+                              style: const TextStyle(
+                                fontSize: 36,
+                                fontWeight: FontWeight.w800,
+                                color: HelavioColors.ink,
+                                height: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: badgeFg,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _BmiRangeRow(
+                        dotColor: HelavioColors.teal,
+                        title: 'Normal (18.5 - 24.9)',
+                        range: '$minIdeal - $maxIdeal kg',
+                        highlighted: _bmi >= 18.5 && _bmi < 25,
+                      ),
+                      _BmiRangeRow(
+                        dotColor: const Color(0xFF3B82F6),
+                        title: 'Berat Badan Kurang',
+                        range: '< $minIdeal kg',
+                        highlighted: _bmi < 18.5,
+                      ),
+                      _BmiRangeRow(
+                        dotColor: const Color(0xFFF59E0B),
+                        title: 'Kelebihan Berat Badan',
+                        range:
+                            '$maxIdeal - ${(29.9 * math.pow(_heightCm / 100, 2)).toStringAsFixed(1).replaceAll('.', ',')} kg',
+                        highlighted: _bmi >= 25 && _bmi < 30,
+                      ),
+                      _BmiRangeRow(
+                        dotColor: HelavioColors.danger,
+                        title: 'Obesitas',
+                        range:
+                            '> ${(29.9 * math.pow(_heightCm / 100, 2)).toStringAsFixed(1).replaceAll('.', ',')} kg',
+                        highlighted: _bmi >= 30,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _ResultStatBox(
+                      label: 'Tinggi',
+                      value: '${_heightCm.round()} cm',
+                    ),
+                    const SizedBox(width: 8),
+                    _ResultStatBox(
+                      label: 'Berat',
+                      value: '${_weightKg.round()} kg',
+                    ),
+                    const SizedBox(width: 8),
+                    _ResultStatBox(
+                      label: 'Ideal',
+                      value: '${_minIdealKg.round()} - ${_maxIdealKg.round()} kg',
+                      highlighted: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: HelavioColors.headerGradient,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.lightbulb_outline_rounded,
+                            color: Color(0xFFFDE68A),
+                            size: 19,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        advice,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFD5F2EC),
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () {
+                          if (widget.onOpenArticles != null) {
+                            widget.onOpenArticles!();
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ExploreScreen(),
+                              ),
+                            );
+                          }
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: HelavioColors.tealDark,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Cari artikel terkait ->',
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
                   ),
-                  if (selected)
-                    const Positioned(
-                      right: 0,
-                      top: 8,
-                      child: Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
-                        color: Color(0xFF19B5A1),
-                      ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() => _showResult = false),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: HelavioColors.tealDark,
+                    side: const BorderSide(color: HelavioColors.border),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text(
+                    'Hitung Ulang',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GenderCard extends StatelessWidget {
+  const _GenderCard({
+    required this.label,
+    required this.selected,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? HelavioColors.tealDark : HelavioColors.border,
+            width: selected ? 1.8 : 1,
+          ),
+          boxShadow: HelavioColors.cardShadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: selected
+                    ? HelavioColors.tealDark
+                    : HelavioColors.softTint,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: selected ? Colors.white : HelavioColors.muted,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: HelavioColors.ink,
+                    ),
+                  ),
+                  Text(
+                    selected ? 'Dipilih' : 'Ketuk pilih',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: selected
+                          ? HelavioColors.tealDark
+                          : HelavioColors.muted,
+                    ),
+                  ),
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    ];
-  }
-
-  List<Widget> _resultWidgets() {
-    final normal = _category == 1;
-    // The two supplied result frames use different arc assets.
-    final angle = normal
-        ? -16.73
-        : _category == 3
-        ? 68.09
-        : _category == 2
-        ? 35.0
-        : -65.0;
-    final pointerCenter = normal
-        ? const Offset(179.195, 178.9565)
-        : _category == 3
-        ? const Offset(270.8425, 230.0715)
-        : _category == 2
-        ? const Offset(244, 184)
-        : const Offset(124, 225);
-    final rows = _category >= 2 ? [3, 2, 1] : [2, 1, 0];
-    return [
-      _asset(normal ? 'gauge_normal' : 'gauge_full', 72, 128, 249, 249),
-      _at(
-        pointerCenter.dx - 41.299 / 2,
-        pointerCenter.dy - 58.501 / 2,
-        41.299,
-        58.501,
-        Transform.rotate(
-          angle: angle * math.pi / 180,
-          child: Stack(
-            children: [_asset('pointer', 5.199, 8.249, 30.9013, 35.6284)],
-          ),
-        ),
-      ),
-      _at(
-        100,
-        213,
-        193,
-        48,
-        Text(
-          _bmi.toStringAsFixed(1),
-          key: const ValueKey('bmi-score'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 40, color: Colors.black),
-        ),
-      ),
-      for (int i = 0; i < rows.length; i++)
-        ..._categoryRow(rows[i], 285 + i * 38.0),
-      _button(
-        'Hitung ulang',
-        78,
-        420,
-        241,
-        41,
-        16,
-        16,
-        () => setState(() => _result = false),
-      ),
-      _surface(26, 484, 162, 78),
-      _surface(205, 484, 162, 78),
-      _at(
-        38,
-        497,
-        138,
-        18,
-        const Center(
-          child: Text(
-            'Tinggi badan',
-            style: TextStyle(
-              fontSize: 11,
-              color: Color(0xFF6C8983),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-      _at(
-        217,
-        497,
-        138,
-        18,
-        const Center(
-          child: Text(
-            'Berat badan',
-            style: TextStyle(
-              fontSize: 11,
-              color: Color(0xFF6C8983),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-      _at(
-        38,
-        520,
-        138,
-        28,
-        Center(
-          child: Text(
-            '${_number(_height)} cm',
-            style: const TextStyle(fontSize: 20),
-          ),
-        ),
-      ),
-      _at(
-        217,
-        520,
-        138,
-        28,
-        Center(
-          child: Text(
-            '${_number(_weight)} kg',
-            style: const TextStyle(fontSize: 20),
-          ),
-        ),
-      ),
-      _box(75, normal ? 604 : 602, 247, 118, const Color(0xFF48BAAA), 56),
-      _at(
-        75,
-        688,
-        247,
-        36,
-        _tap(
-          'articles',
-          'Cari artikel terkait',
-          () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ExploreScreen(
-                  initialQuery: _category == 3 ? 'obesitas' : 'berat badan',
-                ),
-              ),
-            );
-          },
-          const Center(
-            child: Text(
-              'Cari artikel terkait',
-              style: TextStyle(fontSize: 13, color: Colors.white),
-            ),
-          ),
-        ),
-      ),
-      _asset('advice', -11, 585, 412, 103),
-      _box(28, 601, 32, 32, Colors.white, 6),
-      _asset('lamp', 29, 603, 29, 29),
-      _text(
-        _names[_category],
-        72,
-        601,
-        11,
-        color: Colors.white,
-        weight: FontWeight.w600,
-      ),
-      _at(
-        72,
-        620,
-        310,
-        65,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final line in _advice.split('\n'))
-              SizedBox(
-                height: 13,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    line,
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 11,
-                      height: 1.18,
-                      fontWeight: FontWeight.w500,
-                      fontVariations: [FontVariation('wght', 500)],
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),
-    ];
+    );
+  }
+}
+
+class _UnitToggle extends StatelessWidget {
+  const _UnitToggle({
+    required this.first,
+    required this.second,
+    required this.firstActive,
+    required this.onChanged,
+  });
+
+  final String first;
+  final String second;
+  final bool firstActive;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: HelavioColors.softTint,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _pill(first, firstActive, () => onChanged(true)),
+          _pill(second, !firstActive, () => onChanged(false)),
+        ],
+      ),
+    );
   }
 
-  String get _advice => switch (_category) {
-    1 =>
-      'Berat badan kamu berada dalam rentang normal.\nPertahankan pola makan bergizi seimbang, cukup istirahat,\ndan lakukan aktivitas fisik secara rutin agar kondisi\ntubuh tetap sehat.',
-    3 =>
-      'Berat badan kamu berada dalam kategori obesitas.\nPerhatikan pola makan, aktivitas fisik, dan kebiasaan\nsehari-hari untuk membantu mencapai berat badan yang\nlebih sehat.',
-    2 =>
-      'Berat badan kamu berada di atas rentang normal.\nJaga pola makan bergizi seimbang dan lakukan aktivitas\nfisik secara rutin. Konsultasikan kebutuhanmu dengan\ntenaga kesehatan.',
-    _ =>
-      'Berat badan kamu berada di bawah rentang normal.\nCukupi asupan gizi seimbang dan konsultasikan kebutuhan\nnutrisimu dengan tenaga kesehatan untuk mencapai\nberat badan yang sehat.',
-  };
-
-  List<Widget> _categoryRow(int category, double y) {
-    final active = category == _category;
-    final textColor = active ? Colors.white : const Color(0xFFC2C2C2);
-    final m2 = math.pow(_height / 100, 2);
-    String kg(double bmi) => (bmi * m2).toStringAsFixed(1).replaceAll('.', ',');
-    final range = switch (category) {
-      0 => '< ${kg(18.5)} kg',
-      1 => '${kg(18.5)} – ${kg(25)} kg',
-      2 => '${kg(25)} – ${kg(30)} kg',
-      _ => '≥ ${kg(30)} kg',
-    };
-    return [
-      if (active) _box(96, y, 205, 31, _colors[category], 15),
-      _at(
-        106,
-        y + 7,
-        16,
-        16,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: active
-                ? Colors.transparent
-                : _colors[category].withValues(alpha: .6),
-            border: active ? Border.all(color: Colors.white, width: 2) : null,
-          ),
-        ),
-      ),
-      _text(
-        _names[category],
-        132,
-        y + 9,
-        category == 2 || category == 0 ? 9 : 10,
-        color: textColor,
-        weight: FontWeight.w600,
-      ),
-      _at(
-        227,
-        y + 11,
-        60,
-        12,
-        Text(
-          range,
-          textAlign: TextAlign.right,
-          style: TextStyle(
-            fontSize: 7,
-            color: textColor,
-            fontWeight: FontWeight.w500,
-            fontVariations: const [FontVariation('wght', 500)],
-          ),
-        ),
-      ),
-    ];
-  }
-
-  Widget _units(
-    double x,
-    double y,
-    String a,
-    String b,
-    bool first,
-    ValueChanged<bool> change,
-  ) => _at(
-    x,
-    y - 12,
-    64,
-    41,
-    Stack(
-      children: [
-        Positioned(
-          left: 0,
-          top: 12,
-          width: 64,
-          height: 17,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0xFF00D3B6),
-              borderRadius: BorderRadius.circular(9),
-            ),
-          ),
-        ),
-        Positioned(
-          left: first ? 0 : 32,
-          top: 12,
-          width: 32,
-          height: 17,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: _ink,
-              borderRadius: BorderRadius.circular(9),
-            ),
-          ),
-        ),
-        Row(
-          children: [
-            for (final item in [a, b])
-              Expanded(
-                child: _tap(
-                  'unit-$item',
-                  item,
-                  () => change(item == a),
-                  Center(
-                    child: Text(
-                      item,
-                      style: const TextStyle(fontSize: 10, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    ),
-  );
-
-  Widget _button(
-    String label,
-    double x,
-    double y,
-    double w,
-    double h,
-    double radius,
-    double size,
-    VoidCallback onTap,
-  ) => _at(
-    x,
-    y,
-    w,
-    h,
-    _tap(
-      label,
-      label,
-      onTap,
-      Container(
-        alignment: Alignment.center,
+  Widget _pill(String text, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x250F796B),
-              blurRadius: 18,
-              offset: Offset(0, 7),
-            ),
-          ],
-          gradient: LinearGradient(
-            colors: _result
-                ? const [Color(0xFF00BEA4), Color(0xFF00B299)]
-                : const [Color(0xFF138D7D), Color(0xFF009A85)],
-          ),
+          color: active ? HelavioColors.tealDark : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
-          label,
-          style: TextStyle(fontSize: size, color: Colors.white),
+          text,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : HelavioColors.muted,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+}
 
-  Widget _tap(String key, String label, VoidCallback onTap, Widget child) =>
-      Semantics(
-        button: true,
-        label: label,
-        child: GestureDetector(
-          key: ValueKey('bmi-$key'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: child,
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.icon,
+    required this.filled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 36,
+        decoration: BoxDecoration(
+          color: filled ? HelavioColors.tealDark : HelavioColors.softTint,
+          borderRadius: BorderRadius.circular(10),
         ),
-      );
-
-  Widget _at(double x, double y, double w, double h, Widget child) =>
-      Positioned(left: x, top: y, width: w, height: h, child: child);
-
-  Widget _svg(String asset, double w, double h, {Color? tint}) =>
-      SvgPicture.asset(
-        'assets/figma/bmi_$asset.svg',
-        width: w,
-        height: h,
-        colorFilter: tint == null
-            ? null
-            : ColorFilter.mode(tint, BlendMode.srcIn),
-      );
-
-  Widget _asset(
-    String name,
-    double x,
-    double y,
-    double w,
-    double h, {
-    Color? tint,
-  }) => _at(x, y, w, h, _svg(name, w, h, tint: tint));
-
-  Widget _box(
-    double x,
-    double y,
-    double w,
-    double h,
-    Color color,
-    double radius, {
-    Key? key,
-  }) => _at(
-    x,
-    y,
-    w,
-    h,
-    DecoratedBox(
-      key: key,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(radius),
+        child: Icon(
+          icon,
+          size: 18,
+          color: filled ? Colors.white : HelavioColors.tealDark,
+        ),
       ),
-    ),
-  );
+    );
+  }
+}
 
-  Widget _text(
-    String text,
-    double x,
-    double y,
-    double size, {
-    Color? color,
-    FontWeight weight = FontWeight.w700,
-  }) => Positioned(
-    left: x,
-    top: y,
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: size,
-        color: color,
-        fontWeight: weight,
-        fontVariations: [FontVariation('wght', weight.value.toDouble())],
+class _BmiRangeRow extends StatelessWidget {
+  const _BmiRangeRow({
+    required this.dotColor,
+    required this.title,
+    required this.range,
+    required this.highlighted,
+  });
+
+  final Color dotColor;
+  final String title;
+  final String range;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: highlighted ? FontWeight.w800 : FontWeight.w500,
+                color: highlighted ? HelavioColors.tealDark : HelavioColors.ink,
+              ),
+            ),
+          ),
+          Text(
+            range,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: highlighted ? FontWeight.w800 : FontWeight.w600,
+              color: highlighted ? HelavioColors.tealDark : HelavioColors.muted,
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
+}
+
+class _ResultStatBox extends StatelessWidget {
+  const _ResultStatBox({
+    required this.label,
+    required this.value,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: highlighted ? HelavioColors.softTint : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: HelavioColors.cardShadow,
+        ),
+        child: Column(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11, color: HelavioColors.muted),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: highlighted ? HelavioColors.tealDark : HelavioColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BmiGaugePainter extends CustomPainter {
+  _BmiGaugePainter({required this.bmi});
+
+  final double bmi;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height - 10);
+    final radius = size.width * 0.43;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final segments = [
+      (math.pi, 0.24 * math.pi, const Color(0xFF3B82F6)),
+      (math.pi + 0.26 * math.pi, 0.28 * math.pi, HelavioColors.teal),
+      (math.pi + 0.56 * math.pi, 0.20 * math.pi, const Color(0xFFF59E0B)),
+      (math.pi + 0.78 * math.pi, 0.22 * math.pi, HelavioColors.danger),
+    ];
+
+    for (final seg in segments) {
+      final paint = Paint()
+        ..color = seg.$3
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 13
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(rect, seg.$1, seg.$2, false, paint);
+    }
+
+    final normalized = ((bmi - 14) / (36 - 14)).clamp(0.0, 1.0);
+    final angle = math.pi + normalized * math.pi;
+    final dotPos = Offset(
+      center.dx + radius * math.cos(angle),
+      center.dy + radius * math.sin(angle),
+    );
+    canvas.drawCircle(dotPos, 9, Paint()..color = Colors.white);
+    canvas.drawCircle(dotPos, 6, Paint()..color = HelavioColors.tealDark);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BmiGaugePainter oldDelegate) =>
+      oldDelegate.bmi != bmi;
 }

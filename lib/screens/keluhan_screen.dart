@@ -1,204 +1,507 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
+import '../theme/helavio_theme.dart';
+import 'alice_ai_screen.dart';
 
-const _teal = Color(0xFF0F796B);
-const _mint = Color(0xFFEAF7F4);
-const _gradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFF19B5A1), Color(0xFF108779)],
-);
-
+/// Figma 2140:734 (Keluhan Pasien - Form), 2140:735 (Riwayat Keluhan),
+/// and 2140:736 (Detail Keluhan).
 class KeluhanScreen extends StatefulWidget {
   final ApiService? api;
   const KeluhanScreen({super.key, this.api});
+
   @override
   State<KeluhanScreen> createState() => _KeluhanScreenState();
 }
 
 class _KeluhanScreenState extends State<KeluhanScreen> {
+  static const List<String> _symptomChips = [
+    'Demam',
+    'Batuk & Pilek',
+    'Pusing',
+    'Nyeri Maag',
+    'Alergi / Ruam',
+    'Susah Tidur',
+    'Nyeri Otot',
+  ];
+
   late final ApiService _api = widget.api ?? ApiService();
-  final _description = TextEditingController();
+  final TextEditingController _description = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
+  final Set<String> _selectedSymptoms = {'Demam'};
+
+  String? _attachedFileName;
   bool _sending = false;
+
   @override
   void dispose() {
     _description.dispose();
     super.dispose();
   }
 
-  void _history() {
+  void _openHistory() {
     ScaffoldMessenger.of(context).clearSnackBars();
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => _KeluhanHistory(api: _api)));
   }
 
+  Future<void> _pickAttachment() async {
+    try {
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (picked != null && mounted) {
+        setState(() => _attachedFileName = picked.name);
+      }
+    } catch (_) {
+      _showMessage('Tidak dapat membuka galeri saat ini.');
+    }
+  }
+
   Future<void> _submit() async {
     if (_sending) return;
     final text = _description.text.trim();
     if (text.isEmpty) {
-      _message('Detail keluhan tidak boleh kosong.');
+      _showMessage('Detail keluhan tidak boleh kosong.');
       return;
     }
+
+    final title = _selectedSymptoms.isNotEmpty
+        ? _selectedSymptoms.join(', ')
+        : (text.length > 48 ? '${text.substring(0, 48)}...' : text);
+
     setState(() => _sending = true);
     try {
-      final result = await _api
-          .createKeluhan(
-            text.length > 30 ? '${text.substring(0, 30)}...' : text,
-            text,
-          )
-          .timeout(const Duration(seconds: 20));
+      final result = await _api.createKeluhan(title, text);
       if (!mounted) return;
-      if (result['success'] == true || result['message'] == 'created') {
+      final ok =
+          result['success'] == true ||
+          result['data'] != null ||
+          result['id'] != null;
+      if (ok) {
         _description.clear();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Keluhan berhasil dikirim.'),
-            action: SnackBarAction(label: 'Lihat riwayat', onPressed: _history),
-          ),
-        );
+        setState(() => _attachedFileName = null);
+        _showMessage('Keluhan berhasil dikirim ke dokter.');
+        _openHistory();
       } else {
-        _message(result['message']?.toString() ?? 'Gagal mengirim keluhan.');
+        _showMessage(
+          result['message']?.toString() ?? 'Gagal mengirim keluhan.',
+        );
       }
     } catch (_) {
-      if (mounted) {
-        _message(
-          'Keluhan belum dapat dikirim. Periksa koneksi lalu coba lagi.',
-        );
-      }
+      if (!mounted) return;
+      _showMessage('Tidak bisa terhubung ke server.');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
-  void _message(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
-  Widget build(BuildContext context) => _Page(
-    title: 'Keluhan Pasien',
-    action: PopupMenuButton<String>(
-      tooltip: 'Menu keluhan',
-      onSelected: (_) => _history(),
-      icon: const _RoundIcon(Icons.settings, size: 14),
-      itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: 'history',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.history_rounded, color: _teal),
-            title: Text('Riwayat Keluhan'),
-          ),
-        ),
-      ],
-    ),
-    children: [
-      const _Intro(
-        icon: Icons.medical_services_outlined,
-        title: 'Konsultasi Keluhan',
-        subtitle:
-            'Isi form dibawah ini secara lengkap, agar dokter dapat meninjau dan memberikan diagnosis dengan jelas',
-      ),
-      const SizedBox(height: 31),
-      const Text(
-        'Detail Keluhan',
-        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-      ),
-      const SizedBox(height: 14),
-      TextField(
-        key: const ValueKey('keluhan-description'),
-        controller: _description,
-        enabled: !_sending,
-        minLines: 6,
-        maxLines: 6,
-        keyboardType: TextInputType.multiline,
-        style: const TextStyle(fontSize: 13, height: 1.3),
-        decoration: InputDecoration(
-          hintText:
-              'Contoh : Saya demam sejak dua hari, batuk dan pusing berputar saat bangun tidur',
-          hintStyle: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF5B5B5B),
-            height: 1.3,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 13,
-            vertical: 12,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(11),
-            borderSide: const BorderSide(color: Color(0xFF26B8A6), width: .7),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(11),
-            borderSide: const BorderSide(color: Color(0xFF26B8A6), width: .7),
-          ),
-        ),
-      ),
-      const SizedBox(height: 6),
-      OutlinedButton.icon(
-        onPressed: _sending
-            ? null
-            : () => _message(
-                'Lampiran belum didukung server. Saat ini keluhan dikirim sebagai teks.',
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: HelavioColors.canvas,
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: HelavioColors.headerGradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ),
+                    const Expanded(
+                      child: Text(
+                        'Keluhan Pasien',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('keluhan-history-button'),
+                      tooltip: 'Riwayat Keluhan',
+                      onPressed: _openHistory,
+                      icon: const Icon(
+                        Icons.history_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-        icon: const Icon(Icons.description_outlined, size: 15),
-        label: const Text('Lampirkan File', style: TextStyle(fontSize: 11)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: _teal,
-          minimumSize: const Size.fromHeight(35),
-          side: const BorderSide(color: Color(0xFF26B8A6), width: .7),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+            ),
           ),
-        ),
-      ),
-      const SizedBox(height: 2),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: _gradient,
-          borderRadius: BorderRadius.circular(11),
-        ),
-        child: TextButton.icon(
-          key: const ValueKey('keluhan-send'),
-          onPressed: _sending ? null : _submit,
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(35),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            disabledForegroundColor: Colors.white70,
-          ),
-          icon: _sending
-              ? const SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: HelavioColors.headerGradient,
+                    borderRadius: BorderRadius.circular(18),
                   ),
-                )
-              : const Icon(Icons.send_rounded, size: 15),
-          label: Text(
-            _sending ? 'Mengirim...' : 'Kirim Keluhan',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.add_box_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Konsultasi dengan Dokter',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              'Ceritakan gejala, durasi, dan obat yang sudah diminum agar dokter meninjau lebih akurat.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFFD5F2EC),
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Pilih gejala cepat (opsional)',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: HelavioColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final chip in _symptomChips)
+                      ChoiceChip(
+                        label: Text(chip),
+                        selected: _selectedSymptoms.contains(chip),
+                        showCheckmark: false,
+                        onSelected: (selected) => setState(() {
+                          if (selected) {
+                            _selectedSymptoms.add(chip);
+                          } else {
+                            _selectedSymptoms.remove(chip);
+                          }
+                        }),
+                        selectedColor: HelavioColors.tealDark,
+                        backgroundColor: Colors.white,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _selectedSymptoms.contains(chip)
+                              ? Colors.white
+                              : HelavioColors.ink,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                          side: BorderSide(
+                            color: _selectedSymptoms.contains(chip)
+                                ? HelavioColors.tealDark
+                                : HelavioColors.border,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: HelavioColors.cardShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            'Detail Keluhan',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: HelavioColors.ink,
+                            ),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: HelavioColors.softTint,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'Wajib diisi',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: HelavioColors.tealDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('keluhan-description-field'),
+                        controller: _description,
+                        maxLines: 5,
+                        maxLength: 500,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Contoh: Saya demam sejak dua hari lalu, disertai batuk kering dan pusing berputar setiap bangun tidur.',
+                          hintStyle: const TextStyle(
+                            fontSize: 13,
+                            color: HelavioColors.subtle,
+                            height: 1.45,
+                          ),
+                          filled: true,
+                          fillColor: HelavioColors.canvas,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: HelavioColors.border,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: HelavioColors.border,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      InkWell(
+                        onTap: _pickAttachment,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: HelavioColors.softTint,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.image_outlined,
+                                size: 18,
+                                color: HelavioColors.tealDark,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _attachedFileName ??
+                                      'Lampirkan Foto / Hasil Lab',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: HelavioColors.tealDark,
+                                  ),
+                                ),
+                              ),
+                              const Text(
+                                'Opsional',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: HelavioColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AliceAiScreen(
+                        initialPrompt: _description.text.trim().isNotEmpty
+                            ? _description.text.trim()
+                            : null,
+                      ),
+                    ),
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: HelavioColors.softTintAlt,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: HelavioColors.tealDark,
+                          child: Icon(
+                            Icons.smart_toy_outlined,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Butuh panduan awal cepat?',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: HelavioColors.ink,
+                                ),
+                              ),
+                              Text(
+                                'Tanya Alice AI sambil menunggu balasan dokter',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: HelavioColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: HelavioColors.tealDark,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              boxShadow: HelavioColors.dockShadow,
+            ),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  key: const ValueKey('keluhan-submit-button'),
+                  onPressed: _sending ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: HelavioColors.tealDark,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: _sending
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded, size: 17),
+                  label: Text(
+                    _sending ? 'Mengirim...' : 'Kirim Keluhan',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _KeluhanHistory extends StatefulWidget {
-  final ApiService api;
   const _KeluhanHistory({required this.api});
+
+  final ApiService api;
+
   @override
   State<_KeluhanHistory> createState() => _KeluhanHistoryState();
 }
 
 class _KeluhanHistoryState extends State<_KeluhanHistory> {
+  static const _filters = ['Semua', 'Dijawab', 'Menunggu'];
+
+  List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
-  List<Map<String, dynamic>> _items = [];
+  String _selectedFilter = 'Semua';
+
   @override
   void initState() {
     super.initState();
@@ -211,206 +514,389 @@ class _KeluhanHistoryState extends State<_KeluhanHistory> {
       _error = null;
     });
     try {
-      final data = await widget.api
-          .getKeluhan(throwOnError: true)
-          .timeout(const Duration(seconds: 20));
+      final raw = await widget.api.getKeluhan(throwOnError: true);
       if (!mounted) return;
-      setState(
-        () => _items = data
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList(),
-      );
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error =
-              'Riwayat belum dapat dimuat. Periksa koneksi lalu coba lagi.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      setState(() {
+        _items = raw.whereType<Map<String, dynamic>>().toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loading = false;
+      });
     }
   }
 
+  bool _isAnswered(Map<String, dynamic> item) {
+    final reply =
+        item['jawaban']?.toString() ??
+        item['answer']?.toString() ??
+        item['tanggapan']?.toString() ??
+        '';
+    return reply.trim().isNotEmpty || item['status'] == 'dijawab';
+  }
+
+  List<Map<String, dynamic>> get _filtered {
+    return _items.where((item) {
+      if (_selectedFilter == 'Dijawab') return _isAnswered(item);
+      if (_selectedFilter == 'Menunggu') return !_isAnswered(item);
+      return true;
+    }).toList();
+  }
+
   @override
-  Widget build(BuildContext context) => _Page(
-    title: 'Riwayat Keluhan',
-    action: IconButton(
-      tooltip: 'Muat ulang',
-      onPressed: _loading ? null : _load,
-      icon: const _RoundIcon(Icons.refresh_rounded, size: 16),
-    ),
-    children: [
-      const _Intro(
-        icon: Icons.history_rounded,
-        title: 'Perjalanan konsultasimu',
-        subtitle:
-            'Lihat keluhan yang telah dikirim dan tanggapan dari dokter di sini.',
-      ),
-      const SizedBox(height: 28),
-      if (_loading)
-        const Padding(
-          padding: EdgeInsets.all(40),
-          child: Center(child: CircularProgressIndicator(color: _teal)),
-        )
-      else if (_error != null)
-        _Empty(
-          icon: Icons.cloud_off_rounded,
-          title: 'Belum berhasil terhubung',
-          text: _error!,
-          action: TextButton(onPressed: _load, child: const Text('Coba lagi')),
-        )
-      else if (_items.isEmpty)
-        _Empty(
-          icon: Icons.inbox_outlined,
-          title: 'Belum ada keluhan',
-          text: 'Keluhan yang kamu kirim akan muncul di sini.',
-          action: TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Tulis keluhan'),
-          ),
-        )
-      else
-        ..._items.map(
-          (item) => Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Material(
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFFDCEDE8)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () async {
-                  final deleted = await Navigator.of(context).push<bool>(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          _KeluhanDetail(item: item, api: widget.api),
+  Widget build(BuildContext context) {
+    final visible = _filtered;
+
+    return Scaffold(
+      backgroundColor: HelavioColors.canvas,
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: HelavioColors.headerGradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
                     ),
-                  );
-                  if (deleted == true && mounted) _load();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    const Expanded(
+                      child: Text(
+                        'Riwayat Keluhan',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _load,
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                for (final f in _filters) ...[
+                  ChoiceChip(
+                    label: Text(f),
+                    selected: _selectedFilter == f,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _selectedFilter = f),
+                    selectedColor: HelavioColors.tealDark,
+                    backgroundColor: Colors.white,
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _selectedFilter == f
+                          ? Colors.white
+                          : HelavioColors.muted,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      side: BorderSide(
+                        color: _selectedFilter == f
+                            ? HelavioColors.tealDark
+                            : HelavioColors.border,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: HelavioColors.tealDark,
+                    ),
+                  )
+                : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            color: _teal,
-                            size: 22,
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: HelavioColors.muted),
                           ),
-                          const Spacer(),
-                          _Status(item),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: _load,
+                            child: const Text('Coba Lagi'),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        _title(item),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: _teal,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _descriptionText(item),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF657A75),
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
+                    ),
+                  )
+                : visible.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Text(
-                              _date(item),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF657A75),
-                              ),
+                          const Icon(
+                            Icons.inbox_outlined,
+                            size: 46,
+                            color: HelavioColors.teal,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Belum ada keluhan terkirim',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: HelavioColors.ink,
                             ),
                           ),
+                          const SizedBox(height: 4),
                           const Text(
-                            'Lihat detail',
-                            style: TextStyle(fontSize: 11, color: _teal),
+                            'Keluhan dan balasan dokter akan tercatat di sini.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: HelavioColors.muted,
+                            ),
                           ),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: _teal,
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('Tulis keluhan baru'),
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    color: HelavioColors.tealDark,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final item = visible[index];
+                        final answered = _isAnswered(item);
+                        final title =
+                            item['title']?.toString() ??
+                            item['judul']?.toString() ??
+                            'Keluhan Pasien';
+                        final body =
+                            item['description']?.toString() ??
+                            item['isi']?.toString() ??
+                            '';
+                        return InkWell(
+                          onTap: () async {
+                            final deleted = await Navigator.of(context).push<bool>(
+                              MaterialPageRoute<bool>(
+                                builder: (_) => _KeluhanDetail(
+                                  api: widget.api,
+                                  item: item,
+                                ),
+                              ),
+                            );
+                            if (deleted == true) _load();
+                          },
+                          borderRadius: BorderRadius.circular(18),
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: HelavioColors.cardShadow,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: answered
+                                        ? HelavioColors.successSoft
+                                        : HelavioColors.warningSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    answered
+                                        ? 'Dijawab dokter'
+                                        : 'Menunggu dokter',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: answered
+                                          ? HelavioColors.successInk
+                                          : HelavioColors.warningInk,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: HelavioColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  body,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: HelavioColors.muted,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        answered
+                                            ? 'Tanggapan dokter tersedia'
+                                            : 'Sedang dalam antrean peninjauan',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: answered
+                                              ? HelavioColors.tealDark
+                                              : HelavioColors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                    const Text(
+                                      'Lihat detail >',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: HelavioColors.tealDark,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              boxShadow: HelavioColors.dockShadow,
+            ),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: HelavioColors.tealDark,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 19),
+                  label: const Text(
+                    'Tulis Keluhan Baru',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-    ],
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _KeluhanDetail extends StatefulWidget {
-  final Map<String, dynamic> item;
+  const _KeluhanDetail({required this.api, required this.item});
+
   final ApiService api;
-  const _KeluhanDetail({required this.item, required this.api});
+  final Map<String, dynamic> item;
+
   @override
   State<_KeluhanDetail> createState() => _KeluhanDetailState();
 }
 
 class _KeluhanDetailState extends State<_KeluhanDetail> {
   bool _deleting = false;
+
   Future<void> _delete() async {
+    final id = widget.item['id'];
+    if (id == null || _deleting) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus keluhan?'),
-        content: const Text(
-          'Keluhan ini akan dihapus dari riwayat. Tindakan ini tidak bisa dibatalkan.',
-        ),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Keluhan?'),
+        content: const Text('Keluhan ini akan dihapus dari riwayat Anda.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Batal'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: HelavioColors.danger),
             child: const Text('Hapus'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
+
     setState(() => _deleting = true);
     try {
-      final result = await widget.api
-          .deleteKeluhan(widget.item['id'])
-          .timeout(const Duration(seconds: 20));
+      final res = await widget.api.deleteKeluhan(id);
       if (!mounted) return;
-      if (result['success'] == true ||
-          ['deleted', 'success'].contains(result['message'])) {
-        Navigator.pop(context, true);
-        return;
-      }
-      throw StateError('Delete failed');
-    } catch (_) {
-      if (mounted) {
+      if (res['success'] == true) {
+        Navigator.of(context).pop(true);
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Keluhan belum berhasil dihapus. Coba lagi.'),
+          SnackBar(
+            content: Text(
+              res['message']?.toString() ?? 'Gagal menghapus keluhan.',
+            ),
           ),
         );
       }
@@ -421,347 +907,233 @@ class _KeluhanDetailState extends State<_KeluhanDetail> {
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
-    final response = _responseText(item);
-    return _Page(
-      title: 'Detail Keluhan',
-      children: [
-        _Intro(
-          icon: Icons.assignment_outlined,
-          title: _title(item),
-          subtitle: _date(item),
-        ),
-        const SizedBox(height: 26),
-        Align(alignment: Alignment.centerLeft, child: _Status(item)),
-        const SizedBox(height: 24),
-        const Text(
-          'Detail keluhan',
-          style: TextStyle(fontWeight: FontWeight.w700, color: _teal),
-        ),
-        const SizedBox(height: 12),
-        SelectableText(
-          _descriptionText(item),
-          style: const TextStyle(height: 1.6),
-        ),
-        const SizedBox(height: 26),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: _mint,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.medical_services_outlined, color: _teal, size: 22),
-                  SizedBox(width: 10),
-                  Text(
-                    'Jawaban dokter',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: _teal),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SelectableText(
-                response.isEmpty
-                    ? 'Belum ada tanggapan dari dokter. Silakan periksa riwayat secara berkala.'
-                    : response,
-                style: const TextStyle(color: Color(0xFF47655C), height: 1.6),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 26),
-        if (item['id'] != null)
-          OutlinedButton.icon(
-            onPressed: _deleting ? null : _delete,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFB74545),
+    final title =
+        widget.item['title']?.toString() ??
+        widget.item['judul']?.toString() ??
+        'Detail Keluhan';
+    final body =
+        widget.item['description']?.toString() ??
+        widget.item['isi']?.toString() ??
+        '';
+    final reply =
+        widget.item['jawaban']?.toString() ??
+        widget.item['answer']?.toString() ??
+        widget.item['tanggapan']?.toString() ??
+        '';
+    final answered = reply.trim().isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: HelavioColors.canvas,
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: HelavioColors.headerGradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
             ),
-            icon: const Icon(Icons.delete_outline_rounded),
-            label: Text(_deleting ? 'Menghapus...' : 'Hapus keluhan'),
-          ),
-      ],
-    );
-  }
-}
-
-String _value(dynamic value, [String fallback = '—']) {
-  if (value == null) return fallback;
-  if (value is Map) {
-    return _value(value['name'] ?? value['text'] ?? value['label'], fallback);
-  }
-  final result = value.toString().trim();
-  return result.isEmpty ? fallback : result;
-}
-
-String _firstValue(
-  Map<String, dynamic> item,
-  List<String> keys, [
-  String fallback = '—',
-]) {
-  for (final key in keys) {
-    final val = _value(item[key], '');
-    if (val.isNotEmpty) return val;
-  }
-  return fallback;
-}
-
-String _title(Map<String, dynamic> item) => _firstValue(
-  item,
-  const ['title', 'judul', 'subject'],
-  'Keluhan kesehatan',
-);
-
-String _descriptionText(Map<String, dynamic> item) => _firstValue(
-  item,
-  const ['description', 'isi', 'pesan', 'keluhan', 'note'],
-);
-
-String _responseText(Map<String, dynamic> item) => _firstValue(
-  item,
-  const ['response', 'jawaban', 'answer', 'tanggapan'],
-  '',
-);
-
-String _date(Map<String, dynamic> item) {
-  final raw = _value(item['created_at'] ?? item['date'], '');
-  final date = DateTime.tryParse(raw)?.toLocal();
-  if (date == null) return raw.isEmpty ? 'Tanggal tidak tersedia' : raw;
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-  return '${date.day} ${months[date.month - 1]} ${date.year}';
-}
-
-class _Status extends StatelessWidget {
-  final Map<String, dynamic> item;
-  const _Status(this.item);
-  @override
-  Widget build(BuildContext context) {
-    final status = _value(item['status'] ?? item['state'], 'Menunggu');
-    final answered = [
-      'dijawab',
-      'answered',
-      'selesai',
-      'resolved',
-    ].contains(status.toLowerCase());
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: answered ? _mint : const Color(0xFFFFF4DE),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        status,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: answered ? _teal : const Color(0xFF93661D),
-        ),
-      ),
-    );
-  }
-}
-
-class _RoundIcon extends StatelessWidget {
-  final IconData icon;
-  final double size;
-  const _RoundIcon(this.icon, {this.size = 18});
-  @override
-  Widget build(BuildContext context) => CircleAvatar(
-    radius: 13,
-    backgroundColor: _teal,
-    child: Icon(icon, size: size, color: Colors.white),
-  );
-}
-
-class _Intro extends StatelessWidget {
-  final IconData icon;
-  final String title, subtitle;
-  const _Intro({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 116),
-    padding: const EdgeInsets.symmetric(horizontal: 23, vertical: 22),
-    decoration: BoxDecoration(
-      color: _teal,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 35,
-          height: 35,
-          margin: const EdgeInsets.only(top: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xFF199D8D),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Icon(icon, color: Colors.white, size: 23),
-        ),
-        const SizedBox(width: 15),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 11,
-                  height: 1.45,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _Page extends StatelessWidget {
-  final String title;
-  final Widget? action;
-  final List<Widget> children;
-  const _Page({required this.title, required this.children, this.action});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
-    body: Stack(
-      children: [
-        Container(
-          height: 126 + MediaQuery.paddingOf(context).top,
-          decoration: const BoxDecoration(
-            gradient: _gradient,
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(48)),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x250F796B),
-                blurRadius: 5,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-        ),
-        SafeArea(
-          child: Column(
-            children: [
-              SizedBox(
-                width: double.infinity,
-                height: 88,
-                child: Stack(
-                  alignment: Alignment.center,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+                child: Row(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 65),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ),
+                    const Expanded(
                       child: Text(
-                        title,
+                        'Detail Keluhan',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: 12,
-                      child: IconButton(
-                        tooltip: 'Kembali',
-                        onPressed: () => Navigator.maybePop(context),
-                        icon: const _RoundIcon(Icons.reply_rounded),
+                    IconButton(
+                      onPressed: _deleting ? null : _delete,
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: Colors.white,
                       ),
                     ),
-                    if (action != null) Positioned(right: 12, child: action!),
                   ],
                 ),
               ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    MediaQuery.sizeOf(context).width * .095,
-                    0,
-                    MediaQuery.sizeOf(context).width * .08,
-                    32,
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: HelavioColors.cardShadow,
                   ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: children,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: answered
+                              ? HelavioColors.successSoft
+                              : HelavioColors.warningSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          answered ? 'Dijawab dokter' : 'Menunggu dokter',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: answered
+                                ? HelavioColors.successInk
+                                : HelavioColors.warningInk,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: HelavioColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Isi keluhan kamu',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: HelavioColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        body,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: HelavioColors.ink,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: answered
+                          ? HelavioColors.teal.withValues(alpha: 0.3)
+                          : HelavioColors.border,
+                    ),
+                    boxShadow: HelavioColors.cardShadow,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 15,
+                            backgroundColor: HelavioColors.tealDark,
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                          ),
+                          SizedBox(width: 9),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Jawaban Dokter',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: HelavioColors.ink,
+                                ),
+                              ),
+                              Text(
+                                'Ditinjau tim medis Helavio',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: HelavioColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        answered
+                            ? reply
+                            : 'Keluhan kamu sedang menunggu peninjauan dokter. Kamu akan menerima notifikasi saat jawaban tersedia.',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: HelavioColors.ink,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                InkWell(
+                  onTap: _deleting ? null : _delete,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFCDADA)),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: HelavioColors.dangerInk,
+                        ),
+                        SizedBox(width: 7),
+                        Text(
+                          'Hapus Keluhan',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: HelavioColors.dangerInk,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _Empty extends StatelessWidget {
-  final IconData icon;
-  final String title, text;
-  final Widget action;
-  const _Empty({
-    required this.icon,
-    required this.title,
-    required this.text,
-    required this.action,
-  });
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(24),
-    decoration: BoxDecoration(
-      color: _mint,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Column(
-      children: [
-        Icon(icon, size: 44, color: _teal),
-        const SizedBox(height: 16),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w700, color: _teal),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(height: 1.5),
-        ),
-        const SizedBox(height: 12),
-        action,
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

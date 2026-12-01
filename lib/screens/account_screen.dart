@@ -1,20 +1,44 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/auth_provider.dart';
-import '../widgets/helavio_ui.dart';
+import '../theme/helavio_theme.dart';
 import '../widgets/helavio_customer_service.dart';
-import '../widgets/helavio_press_highlight.dart';
 import 'account_info_screen.dart';
 import 'history_screen.dart';
+import 'pesan_masuk_screen.dart';
+import 'premium_plans_screen.dart';
 import 'profile_screen.dart';
 
-/// Account frame 2058:1237. Navigation is supplied by the shared main scaffold.
-class AccountScreen extends StatelessWidget {
+/// Figma 2142:900 (Profil). Navigation is supplied by the shared floating navbar.
+class AccountScreen extends StatefulWidget {
   final VoidCallback onNotifications;
   const AccountScreen({super.key, required this.onNotifications});
+
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen> {
+  String _lastBmi = '22.5 (Normal)';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLastBmi();
+  }
+
+  Future<void> _loadLastBmi() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('helavio_last_bmi');
+      if (saved != null && saved.isNotEmpty && mounted) {
+        setState(() => _lastBmi = saved);
+      }
+    } catch (_) {}
+  }
 
   void _edit(BuildContext context) => Navigator.push(
     context,
@@ -28,17 +52,16 @@ class AccountScreen extends StatelessWidget {
     bool switchAccount = false,
   }) async {
     final auth = context.read<AuthProvider>();
-    final navigator = Navigator.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          switchAccount ? 'Masuk dengan akun lain?' : 'Keluar dari Helavio?',
+          switchAccount ? 'Ganti akun Helavio?' : 'Keluar dari Helavio?',
         ),
         content: Text(
           switchAccount
-              ? 'Kamu akan keluar dari akun ini untuk masuk dengan akun lain.'
-              : 'Kamu bisa masuk kembali kapan saja.',
+              ? 'Sesi akun aktif akan ditutup agar Anda bisa masuk dengan akun lain.'
+              : 'Anda perlu masuk kembali untuk membuka data akun Anda.',
         ),
         actions: [
           TextButton(
@@ -47,72 +70,96 @@ class AccountScreen extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Keluar'),
+            child: Text(switchAccount ? 'Ganti akun' : 'Keluar'),
           ),
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) return;
-    navigator.popUntil((route) => route.isFirst);
-    await auth.logout();
+    if (confirmed == true && context.mounted) await auth.logout();
   }
 
   void _options(BuildContext context, {bool account = false}) {
-    final user = context.read<AuthProvider>().user;
+    final auth = context.read<AuthProvider>();
+    final user = auth.user;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.white,
-      showDragHandle: true,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) => SafeArea(
-        top: false,
+      builder: (sheet) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                account ? 'Akun aktif' : 'Pengaturan akun',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 17,
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD0DDD9),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
-              if (account)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text('${user?['email'] ?? 'Belum ada email'}'),
+              const SizedBox(height: 16),
+              Text(
+                account ? 'Akun Aktif' : 'Pengaturan Akun',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: HelavioColors.ink,
                 ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${user?['email'] ?? 'Belum ada email'}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: HelavioColors.muted,
+                ),
+              ),
+              const SizedBox(height: 12),
               ListTile(
-                leading: const Icon(Icons.edit_outlined, color: helavioTeal),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.edit_outlined,
+                  color: HelavioColors.tealDark,
+                ),
                 title: const Text('Edit profil'),
                 onTap: () {
-                  Navigator.pop(sheetContext);
+                  Navigator.pop(sheet);
                   _edit(context);
                 },
               ),
-              if (!account)
-                ListTile(
-                  leading: const Icon(Icons.history, color: helavioTeal),
-                  title: const Text('Riwayat konsultasi'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const HistoryScreen(),
-                      ),
-                    );
-                  },
-                ),
               ListTile(
-                leading: const Icon(Icons.logout, color: helavioTeal),
-                title: Text(account ? 'Masuk dengan akun lain' : 'Keluar akun'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.switch_account_outlined,
+                  color: HelavioColors.tealDark,
+                ),
+                title: const Text('Tambah atau ganti akun'),
                 onTap: () {
-                  Navigator.pop(sheetContext);
-                  _logout(context, switchAccount: account);
+                  Navigator.pop(sheet);
+                  _logout(context, switchAccount: true);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.logout_rounded,
+                  color: HelavioColors.danger,
+                ),
+                title: const Text(
+                  'Keluar',
+                  style: TextStyle(color: HelavioColors.danger),
+                ),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _logout(context);
                 },
               ),
             ],
@@ -122,56 +169,12 @@ class AccountScreen extends StatelessWidget {
     );
   }
 
-  void _language(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    backgroundColor: Colors.white,
-    builder: (context) => SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Bahasa aplikasi',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
-            ),
-            ListTile(
-              title: const Text('Indonesia'),
-              trailing: const Icon(Icons.check, color: helavioTeal),
-              onTap: () => Navigator.pop(context),
-            ),
-            const Text('Helavio saat ini tersedia dalam bahasa Indonesia.'),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  void _updates(BuildContext context) => showDialog<void>(
+  void _language(BuildContext context) => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Informasi pembaruan'),
+      title: const Text('Bahasa Aplikasi'),
       content: const Text(
-        'Helavio 1.0.0\n\nTampilan beranda dan akun baru, '
-        'notifikasi, loading artikel, serta akses kontak admin.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Tutup'),
-        ),
-      ],
-    ),
-  );
-
-  void _comingSoon(BuildContext context, String title) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: const Text(
-        'Fitur ini sedang disiapkan. Kamu bisa menghubungi admin melalui menu Masukan.',
+        'Helavio saat ini menggunakan Bahasa Indonesia mengikuti sistem perangkat.',
       ),
       actions: [
         TextButton(
@@ -182,273 +185,87 @@ class AccountScreen extends StatelessWidget {
     ),
   );
 
-  Widget _avatar(AuthProvider auth) {
-    final fallback = ColoredBox(
-      color: const Color(0xFFE1F2EE),
-      child: Center(
-        child: Text(
-          _initials('${auth.user?['name'] ?? 'Pengguna'}'),
-          style: const TextStyle(
-            fontSize: 52,
-            fontWeight: FontWeight.w700,
-            color: helavioTeal,
-          ),
+  void _updates(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Informasi Pembaruan'),
+      content: const Text(
+        'Versi aplikasi 1.0.0.\nPembaruan terkini mencakup floating navbar, Faskes Terdekat, Pesan Masuk, Chat Dokter, CAPTCHA Turnstile, dan Langganan Premium Midtrans.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Tutup'),
         ),
-      ),
-    );
-    final path = auth.avatarPath;
-    final url = auth.user?['avatar'] ?? auth.user?['photo'];
-    Widget image = fallback;
-    if (path != null &&
-        path.isNotEmpty &&
-        !path.startsWith('http') &&
-        File(path).existsSync()) {
-      image = Image.file(
-        File(path),
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      );
-    } else {
-      final address = (path?.startsWith('http') ?? false)
-          ? path!
-          : '${url ?? ''}';
-      if (address.isNotEmpty) {
-        image = Image.network(
-          address,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => fallback,
-        );
-      }
-    }
-    return ClipOval(child: image);
-  }
-
-  String _initials(String name) {
-    final words = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((s) => s.isNotEmpty)
-        .take(2);
-    return words.isEmpty
-        ? 'H'
-        : words.map((s) => s.substring(0, 1).toUpperCase()).join();
-  }
-
-  Widget _svg(String name, double x, double y, double w, double h) =>
-      helavioAt(x, y, w, h, helavioSvg('account_$name'));
-
-  Widget _tap(
-    String label,
-    double x,
-    double y,
-    double w,
-    double h,
-    VoidCallback action,
-  ) => helavioAt(
-    x,
-    y,
-    w,
-    h,
-    Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        key: ValueKey('account-$label'),
-        onTap: action,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      ],
     ),
   );
 
-  Widget _content(BuildContext context, AuthProvider auth) {
-    final user = auth.user;
-    final role = switch ('${user?['role'] ?? 'user'}') {
-      'admin' => 'Admin',
-      'doctor' => 'Dokter',
-      _ => 'Pengguna',
-    };
-    final items = [
-      (
-        'Langganan',
-        'Eksplor semua manfaat berlangganan premium',
-        335.0,
-        0.0,
-        () => _comingSoon(context, 'Langganan'),
-      ),
-      (
-        'Notifikasi',
-        'Pesan, transaksi dan update terkini',
-        395.0,
-        0.0,
-        onNotifications,
-      ),
-      (
-        'Informasi akun',
-        'Alamat email, usia, nomor telepon dan lain lain',
-        455.0,
-        0.0,
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const AccountInfoScreen()),
-        ),
-      ),
-      (
-        'Bahasa aplikasi',
-        'Indonesia (bahasa sistem)',
-        515.0,
-        0.0,
-        () => _language(context),
-      ),
-      (
-        'Pesan',
-        'Pesan masuk dan pesan keluar',
-        575.0,
-        1.0,
-        () => _comingSoon(context, 'Pesan'),
-      ),
-      (
-        'Informasi pembaruan',
-        'Versi aplikasi dan fitur terbaru',
-        635.0,
-        2.0,
-        () => _updates(context),
-      ),
-      (
-        'Masukan',
-        'Timbal balik, kontak admin, dan laporan bug',
-        693.0,
-        2.0,
-        () => showHelavioCustomerService(context),
-      ),
-    ];
+  String _initials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'H';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  Widget _buildAvatar(AuthProvider auth, String name) {
+    final path = auth.avatarPath;
+    final url =
+        auth.user?['avatar']?.toString() ?? auth.user?['photo']?.toString();
+    ImageProvider? image;
+    if (path != null && path.isNotEmpty) {
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        image = NetworkImage(path);
+      } else if (File(path).existsSync()) {
+        image = FileImage(File(path));
+      }
+    } else if (url != null && url.isNotEmpty) {
+      image = NetworkImage(url);
+    }
+
     return Stack(
-      clipBehavior: Clip.hardEdge,
+      clipBehavior: Clip.none,
       children: [
-        _svg('add', 19, 15, 30, 30),
-        helavioAt(
-          352,
-          15,
-          30,
-          30,
-          Transform.rotate(
-            angle: math.pi / 2,
-            child: helavioSvg('account_menu'),
-          ),
-        ),
-        helavioAt(
-          62,
-          8,
-          270,
-          44,
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    '${user?['email'] ?? 'Belum ada email'}',
-                    key: const ValueKey('account-email'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
+        CircleAvatar(
+          radius: 30,
+          backgroundColor: HelavioColors.softTintAlt,
+          backgroundImage: image,
+          child: image == null
+              ? Text(
+                  _initials(name),
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: HelavioColors.tealDark,
                   ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: helavioSvg('account_arrow_down'),
-                ),
-              ],
+                )
+              : null,
+        ),
+        Positioned(
+          right: -2,
+          bottom: -2,
+          child: GestureDetector(
+            onTap: () => _edit(context),
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: HelavioColors.tealDark,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: const Icon(
+                Icons.edit_rounded,
+                size: 12,
+                color: Colors.white,
+              ),
             ),
           ),
         ),
-        _tap(
-          'Tambah akun',
-          12,
-          8,
-          44,
-          44,
-          () => _options(context, account: true),
-        ),
-        _tap(
-          'Akun aktif',
-          62,
-          8,
-          270,
-          44,
-          () => _options(context, account: true),
-        ),
-        _tap('Pengaturan', 345, 8, 44, 44, () => _options(context)),
-        helavioAt(115, 99, 164, 164, _avatar(auth)),
-        _svg('edit_circle', 231, 234, 29, 29),
-        _svg('pencil', 238, 241, 16, 16),
-        _tap('Edit profil', 224, 227, 44, 44, () => _edit(context)),
-        helavioAt(
-          22.5,
-          271,
-          350,
-          24,
-          Center(
-            child: helavioText(
-              '${user?['name'] ?? 'Pengguna Helavio'}',
-              20,
-              weight: FontWeight.w700,
-              lines: 1,
-            ),
-          ),
-        ),
-        helavioAt(
-          22.5,
-          295,
-          350,
-          12,
-          Center(child: helavioText(role, 10, color: const Color(0xFF6C6C6C))),
-        ),
-        _svg('premium', 20, 336, 32, 32),
-        _svg('bell', 25.7075, 399.583, 19.5851, 25.5104),
-        _svg('info', 26, 459.5, 20, 25),
-        // The composite Figma exports are empty; the visible leaf vectors
-        // retain their exact root dimensions and offsets from design context.
-        _svg('language', 22.9167, 519.5, 25.8333, 24.25),
-        _svg('lang_mark', 29.3333, 530.75, 1.66667, 2.58333),
-        _svg('messages', 27.625, 580.667, 22.75, 21.875),
-        _svg('update', 30, 639, 16, 26),
-        _svg('help', 24.8125, 696.8125, 25.375, 25.375),
-        for (final item in items) ...[
-          helavioAt(
-            70 + item.$4,
-            item.$3,
-            300,
-            18,
-            helavioText(item.$1, 14, color: const Color(0xFF0F6055), lines: 1),
-          ),
-          helavioAt(
-            71 + item.$4,
-            item.$3 + 19,
-            304,
-            14,
-            helavioText(item.$2, 11, color: const Color(0xFF676767), lines: 1),
-          ),
-          helavioAt(
-            0,
-            item.$3 - 12,
-            393,
-            60,
-            HelavioPressHighlight(
-              key: ValueKey('account-${item.$1}'),
-              label: item.$1,
-              onTap: item.$5,
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -456,76 +273,581 @@ class AccountScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final user = auth.user;
+    final name = '${user?['name'] ?? 'Pengguna Helavio'}';
+    final email = '${user?['email'] ?? 'Belum ada email'}';
+    final age = user?['age'] != null ? '${user?['age']} thn' : null;
+    final role = switch ('${user?['role'] ?? 'pengguna'}') {
+      'admin' => 'Admin',
+      'dokter' || 'doctor' => 'Dokter',
+      _ => 'Pengguna',
+    };
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
         statusBarBrightness: Brightness.dark,
       ),
-      child: ColoredBox(
-        color: Colors.white,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = constraints.maxWidth / 393;
-            final top = MediaQuery.paddingOf(context).top;
-            return SingleChildScrollView(
-              key: const ValueKey('account-scroll'),
-              child: Stack(
-                children: [
-                  Positioned(
-                    top: -126 * scale,
-                    left: -66 * scale,
-                    width: 499 * scale,
-                    height: 308 * scale + top,
-                    child: DecoratedBox(
-                      key: const ValueKey('account-header-gradient'),
-                      decoration: BoxDecoration(
-                        gradient: _headerGradient(
-                          499 * scale,
-                          308 * scale + top,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.only(top: top),
-                    child: SizedBox(
-                      width: constraints.maxWidth,
-                      height: 760 * scale,
-                      child: FittedBox(
-                        alignment: Alignment.topCenter,
-                        child: SizedBox(
-                          width: 393,
-                          height: 760,
-                          child: _content(context, auth),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+      child: Scaffold(
+        backgroundColor: HelavioColors.canvas,
+        body: ListView(
+          padding: const EdgeInsets.only(bottom: 104),
+          children: [
+            Container(
+              decoration: const BoxDecoration(
+                gradient: HelavioColors.headerGradient,
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(28),
+                ),
               ),
-            );
-          },
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 46),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const ValueKey('account-Tambah akun'),
+                        onPressed: () => _options(context, account: true),
+                        icon: const Icon(
+                          Icons.add_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: InkWell(
+                            key: const ValueKey('account-Akun aktif'),
+                            onTap: () => _options(context, account: true),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      email,
+                                      key: const ValueKey('account-email'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('account-Pengaturan'),
+                        onPressed: () => _options(context),
+                        icon: const Icon(
+                          Icons.menu_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(0, -30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: HelavioColors.cardShadow,
+                      ),
+                      child: Row(
+                        children: [
+                          _buildAvatar(auth, name),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: HelavioColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: HelavioColors.softTint,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        role,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: HelavioColors.tealDark,
+                                        ),
+                                      ),
+                                    ),
+                                    if (age != null)
+                                      Text(
+                                        '· $age',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: HelavioColors.muted,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'BMI terakhir: $_lastBmi',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: HelavioColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            key: const ValueKey('account-Edit profil'),
+                            onPressed: () => _edit(context),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: HelavioColors.tealDark,
+                              side: const BorderSide(
+                                color: HelavioColors.border,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 7,
+                              ),
+                              minimumSize: Size.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: const Text(
+                              'Edit Profil',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      key: const ValueKey('account-Langganan'),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const PremiumPlansScreen(),
+                        ),
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: HelavioColors.goldSoft,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: HelavioColors.goldBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFDE68A),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.workspace_premium_rounded,
+                                color: Color(0xFF92400E),
+                                size: 21,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    auth.isPremium
+                                        ? 'Helavio Plus Aktif'
+                                        : 'Helavio Plus',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: HelavioColors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  const Text(
+                                    'Konsultasi prioritas & analisis AI tanpa batas',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF78511A),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Color(0xFF92400E),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4, bottom: 8),
+                      child: Text(
+                        'Akun & Aktivitas',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: HelavioColors.muted,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: HelavioColors.cardShadow,
+                      ),
+                      child: Column(
+                        children: [
+                          _AccountMenuRow(
+                            key: const ValueKey('account-Informasi akun'),
+                            icon: Icons.person_outline_rounded,
+                            title: 'Informasi Akun',
+                            subtitle:
+                                'Email, usia, nomor telepon, dan data diri',
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => const AccountInfoScreen(),
+                              ),
+                            ),
+                          ),
+                          const Divider(
+                            height: 1,
+                            indent: 58,
+                            endIndent: 16,
+                            color: HelavioColors.divider,
+                          ),
+                          _AccountMenuRow(
+                            key: const ValueKey('account-Pesan'),
+                            icon: Icons.chat_bubble_outline_rounded,
+                            title: 'Pesan Masuk',
+                            subtitle: 'Balasan dokter, pengingat, dan info admin',
+                            badgeCount: 2,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => const PesanMasukScreen(),
+                              ),
+                            ),
+                          ),
+                          const Divider(
+                            height: 1,
+                            indent: 58,
+                            endIndent: 16,
+                            color: HelavioColors.divider,
+                          ),
+                          _AccountMenuRow(
+                            key: const ValueKey('account-Notifikasi'),
+                            icon: Icons.notifications_none_rounded,
+                            title: 'Notifikasi',
+                            subtitle: 'Pengaturan pengingat & update terkini',
+                            onTap: widget.onNotifications,
+                          ),
+                          const Divider(
+                            height: 1,
+                            indent: 58,
+                            endIndent: 16,
+                            color: HelavioColors.divider,
+                          ),
+                          _AccountMenuRow(
+                            icon: Icons.history_rounded,
+                            title: 'Riwayat Konsultasi',
+                            subtitle: 'Catatan keluhan dan tanggapan dokter',
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => const HistoryScreen(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4, bottom: 8),
+                      child: Text(
+                        'Preferensi & Bantuan',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: HelavioColors.muted,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: HelavioColors.cardShadow,
+                      ),
+                      child: Column(
+                        children: [
+                          _AccountMenuRow(
+                            icon: Icons.language_rounded,
+                            title: 'Bahasa Aplikasi',
+                            trailingText: 'Indonesia',
+                            onTap: () => _language(context),
+                          ),
+                          const Divider(
+                            height: 1,
+                            indent: 58,
+                            endIndent: 16,
+                            color: HelavioColors.divider,
+                          ),
+                          _AccountMenuRow(
+                            icon: Icons.system_update_alt_rounded,
+                            title: 'Informasi Pembaruan',
+                            trailingPill: 'v1.0.0',
+                            onTap: () => _updates(context),
+                          ),
+                          const Divider(
+                            height: 1,
+                            indent: 58,
+                            endIndent: 16,
+                            color: HelavioColors.divider,
+                          ),
+                          _AccountMenuRow(
+                            key: const ValueKey('account-Masukan'),
+                            icon: Icons.help_outline_rounded,
+                            title: 'Masukan & Bantuan',
+                            onTap: () => showHelavioCustomerService(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: () => _logout(context),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF1F1),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFFCDADA)),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: 18,
+                              color: HelavioColors.dangerInk,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Keluar Akun',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: HelavioColors.dangerInk,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
 
-  LinearGradient _headerGradient(double width, double height) {
-    // Figma CSS: 241.0926deg, teal at 43.435%, mint at 103.64%.
-    // One gradient line follows the full rectangle, including the status bar.
-    final angle = 234.96427562852767 * math.pi / 180;
-    final dx = math.sin(angle);
-    final dy = -math.cos(angle);
-    final length = width * dx.abs() + height * dy.abs();
-    const teal = Color(0xFF3DAD9E); // rgba(0,147,127,.76) over white.
-    const mint = Color(0xFF00D0B4);
-    final edge = Color.lerp(teal, mint, (1 - .43435) / (1.0364 - .43435))!;
-    return LinearGradient(
-      begin: Alignment(-dx * length / width, -dy * length / height),
-      end: Alignment(dx * length / width, dy * length / height),
-      colors: [teal, teal, edge],
-      stops: const [0, .43435, 1],
+class _AccountMenuRow extends StatelessWidget {
+  const _AccountMenuRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.badgeCount = 0,
+    this.trailingText,
+    this.trailingPill,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final int badgeCount;
+  final String? trailingText;
+  final String? trailingPill;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: HelavioColors.softTint,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 19, color: HelavioColors.tealDark),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: HelavioColors.ink,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: HelavioColors.muted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (badgeCount > 0)
+              Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: HelavioColors.danger,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$badgeCount',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            if (trailingText != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text(
+                  trailingText!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: HelavioColors.muted,
+                  ),
+                ),
+              ),
+            if (trailingPill != null)
+              Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: HelavioColors.softTint,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  trailingPill!,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: HelavioColors.tealDark,
+                  ),
+                ),
+              ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 19,
+              color: HelavioColors.subtle,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

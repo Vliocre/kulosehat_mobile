@@ -246,7 +246,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               .where((n) => _tab == 0 || n.category == _categories[_tab])
               .toList();
           return ColoredBox(
-            color: Colors.white,
+            color: const Color(0xFFF4F8F7),
             child: Stack(
               children: [
                 Positioned(
@@ -257,15 +257,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   child: const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        begin: Alignment.topRight,
-                        end: Alignment.bottomLeft,
-                        colors: [Color(0xC200937F), Color(0xFF00D0B4)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0B6357), Color(0xFF0F796B)],
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Color(0x40000000),
+                          color: Color(0x300B6357),
                           offset: Offset(0, 3),
-                          blurRadius: 8.7,
+                          blurRadius: 10,
                         ),
                       ],
                     ),

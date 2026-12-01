@@ -55,7 +55,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: const Color(0xFFF7FBF7),
-        foregroundColor: const Color(0xFF0D5C9E),
+        foregroundColor: const Color(0xFF0B6357),
         title: const Text('Riwayat Konsultasi'),
       ),
       body: SafeArea(
@@ -95,7 +95,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.search, color: Color(0xFF0D5C9E)),
+          const Icon(Icons.search, color: Color(0xFF0B6357)),
           const SizedBox(width: 12),
           Expanded(
             child: TextField(
@@ -112,7 +112,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 _searchController.clear();
                 _filterHistory();
               },
-              child: const Icon(Icons.close, color: Color(0xFF0D5C9E)),
+              child: const Icon(Icons.close, color: Color(0xFF0B6357)),
             ),
         ],
       ),
@@ -183,7 +183,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D5C9E),
+                        color: Color(0xFF0B6357),
                       ),
                     ),
                   ),

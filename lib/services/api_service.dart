@@ -36,6 +36,14 @@ class ApiService {
     return _defaultBaseUrl;
   }
 
+  static String get webBaseUrl {
+    final normalized = baseUrl;
+    if (normalized.toLowerCase().endsWith('/api')) {
+      return normalized.substring(0, normalized.length - 4);
+    }
+    return Uri.parse(normalized).origin;
+  }
+
   static String get _defaultBaseUrl {
     // Saat debug di HP via USB, `adb reverse` meneruskan localhost HP ke
     // Laravel yang berjalan di komputer. Build release tetap memakai server
@@ -66,6 +74,34 @@ class ApiService {
       return '$apiOrigin${parsed.path}${parsed.hasQuery ? '?${parsed.query}' : ''}';
     }
     return imageUrl;
+  }
+
+  /// Rewrites protected API attachment URLs returned by Laravel (e.g. localhost)
+  /// to match the active mobile API server origin.
+  static String resolveApiMediaUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    final apiOrigin = Uri.parse(baseUrl).origin;
+    if (trimmed.startsWith('/')) {
+      return '$apiOrigin$trimmed';
+    }
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null || !parsed.hasScheme) return '';
+    if (const ['localhost', '127.0.0.1', '0.0.0.0'].contains(parsed.host)) {
+      return '$apiOrigin${parsed.path}${parsed.hasQuery ? '?${parsed.query}' : ''}';
+    }
+    return trimmed;
+  }
+
+  Future<Map<String, String>> authMediaHeaders() async {
+    String? token;
+    try {
+      token = await _getToken().timeout(const Duration(seconds: 1));
+    } catch (_) {}
+    return {
+      'Accept': 'image/*, application/octet-stream, */*',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
   }
 
   Future<String?> _getToken() async {
@@ -156,6 +192,28 @@ class ApiService {
     };
   }
 
+  Future<Map<String, dynamic>> getCaptchaConfig() async {
+    final response = await _authRequest(
+      (client) => client.get(
+        Uri.parse('$baseUrl/auth/captcha-config'),
+        headers: const {'Accept': 'application/json'},
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    final inner = _extractMap(data);
+    if (response.statusCode == 200 && inner.isNotEmpty) {
+      final rawUrl = inner['widget_url']?.toString() ?? '';
+      final normalizedUrl = resolveApiMediaUrl(rawUrl);
+      return {
+        ...inner,
+        'widget_url': normalizedUrl.isNotEmpty
+            ? normalizedUrl
+            : '$webBaseUrl/captcha/turnstile',
+      };
+    }
+    return {'enabled': false};
+  }
+
   Future<Map<String, dynamic>> login(String email, String password) async {
     final response = await _authRequest(
       (client) => client.post(
@@ -188,7 +246,19 @@ class ApiService {
     String password, {
     String? phone,
     int? age,
+    String? turnstileToken,
   }) async {
+    final payload = <String, dynamic>{
+      'name': name,
+      'email': email,
+      'password': password,
+      'password_confirmation': password,
+      'phone': phone,
+      'age': age,
+      if (turnstileToken != null && turnstileToken.isNotEmpty)
+        'turnstile_token': turnstileToken,
+    };
+
     final response = await _authRequest(
       (client) => client.post(
         Uri.parse('$baseUrl/register'),
@@ -196,34 +266,18 @@ class ApiService {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: jsonEncode({
-          'name': name,
-          'email': email,
-          'password': password,
-          'password_confirmation': password,
-          'phone': phone,
-          'age': age,
-        }),
+        body: jsonEncode(payload),
       ),
     );
 
-    final data = jsonDecode(response.body);
+    final data = _decodeMapResponse(response);
 
-    final token =
-        data['token'] ??
-        data['access_token'] ??
-        data['data']?['token'] ??
-        data['data']?['access_token'];
-    final user = data['user'] ?? data['data']?['user'];
-
-    if ((response.statusCode == 200 || response.statusCode == 201) &&
-        (data['success'] == true || token != null)) {
-      if (token != null) {
-        await _saveToken(token);
-      }
-      if (user != null) {
-        await _saveUser(user);
-      }
+    if (_isAuthSuccess(response.statusCode, data)) {
+      await _saveAuthData(data);
+    } else {
+      data['success'] = false;
+      data.remove('token');
+      data.remove('access_token');
     }
 
     return data;
@@ -292,9 +346,16 @@ class ApiService {
       };
     }
 
-    final data = jsonDecode(response.body);
-    if (data is Map<String, dynamic>) return data;
-    return {'success': false, 'message': data.toString()};
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map<String, dynamic>) return data;
+      return {'success': false, 'message': data.toString()};
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Respons server tidak valid (HTTP ${response.statusCode}).',
+      };
+    }
   }
 
   bool _isAuthSuccess(int statusCode, Map<String, dynamic> data) {
@@ -599,5 +660,353 @@ class ApiService {
       return data['data'] ?? [];
     }
     return [];
+  }
+
+  Future<Map<String, dynamic>> getPremiumPlans() async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) =>
+          client.get(Uri.parse('$baseUrl/premium/plans'), headers: headers),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> createPremiumPayment(
+    String plan, {
+    int? doctorId,
+  }) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        Uri.parse('$baseUrl/premium/payments'),
+        headers: headers,
+        body: jsonEncode({
+          'plan': plan,
+          if (doctorId != null) 'doctor_id': doctorId,
+        }),
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> getPremiumPayment(String orderId) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.get(
+        Uri.parse('$baseUrl/premium/payments/$orderId'),
+        headers: headers,
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> createPremiumCheckout(
+    String orderId, {
+    String? paymentMethod,
+  }) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        Uri.parse('$baseUrl/premium/payments/$orderId/checkout'),
+        headers: headers,
+        body: jsonEncode({
+          if (paymentMethod != null && paymentMethod.isNotEmpty)
+            'payment_method': paymentMethod,
+        }),
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> refreshPremiumPaymentStatus(
+    String orderId,
+  ) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        Uri.parse('$baseUrl/premium/payments/$orderId/status'),
+        headers: headers,
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _multipartPost(
+    Uri uri, {
+    Map<String, String> fields = const {},
+    String? fileField,
+    String? filePath,
+  }) async {
+    final headers = await _getHeaders();
+    headers.remove('Content-Type');
+    final request = http.MultipartRequest('POST', uri)
+      ..headers.addAll(headers)
+      ..fields.addAll(fields);
+    if (fileField != null && filePath != null && filePath.isNotEmpty) {
+      request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+    }
+    final response = await _authRequest((client) async {
+      final streamed = await client.send(request);
+      return http.Response.fromStream(streamed);
+    });
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> getDoctors() async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.get(Uri.parse('$baseUrl/doctors'), headers: headers),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> getPremiumConversations() async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.get(
+        Uri.parse('$baseUrl/premium/conversations'),
+        headers: headers,
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> startPremiumConversation({
+    required int doctorId,
+    required String judul,
+    required String pesan,
+    String? imagePath,
+  }) async {
+    final uri = Uri.parse('$baseUrl/premium/conversations');
+    if (imagePath != null && imagePath.isNotEmpty) {
+      return _multipartPost(
+        uri,
+        fields: {
+          'doctor_id': '$doctorId',
+          'judul': judul,
+          'pesan': pesan,
+        },
+        fileField: 'gambar',
+        filePath: imagePath,
+      );
+    }
+
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        uri,
+        headers: headers,
+        body: jsonEncode({
+          'doctor_id': doctorId,
+          'judul': judul,
+          'pesan': pesan,
+        }),
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> getPremiumConversationDetail(
+    int conversationId,
+  ) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.get(
+        Uri.parse('$baseUrl/premium/conversations/$conversationId'),
+        headers: headers,
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> sendPremiumMessage(
+    int conversationId, {
+    String? pesan,
+    String? imagePath,
+  }) async {
+    final uri = Uri.parse(
+      '$baseUrl/premium/conversations/$conversationId/messages',
+    );
+    final trimmed = (pesan ?? '').trim();
+    if (imagePath != null && imagePath.isNotEmpty) {
+      return _multipartPost(
+        uri,
+        fields: {if (trimmed.isNotEmpty) 'pesan': trimmed},
+        fileField: 'gambar',
+        filePath: imagePath,
+      );
+    }
+
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        uri,
+        headers: headers,
+        body: jsonEncode({'pesan': trimmed}),
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> closePremiumConversation(
+    int conversationId,
+  ) async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.patch(
+        Uri.parse('$baseUrl/premium/conversations/$conversationId/close'),
+        headers: headers,
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> getAiAssistant() async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) =>
+          client.get(Uri.parse('$baseUrl/ai-assistant'), headers: headers),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> sendAiAssistantMessage({
+    String? content,
+    String? imagePath,
+  }) async {
+    final uri = Uri.parse('$baseUrl/ai-assistant/messages');
+    final trimmed = (content ?? '').trim();
+    if (imagePath != null && imagePath.isNotEmpty) {
+      return _multipartPost(
+        uri,
+        fields: {if (trimmed.isNotEmpty) 'content': trimmed},
+        fileField: 'image',
+        filePath: imagePath,
+      );
+    }
+
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) => client.post(
+        uri,
+        headers: headers,
+        body: jsonEncode({'content': trimmed}),
+      ),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
+  }
+
+  Future<Map<String, dynamic>> resetAiAssistant() async {
+    final headers = await _getHeaders();
+    final response = await _authRequest(
+      (client) =>
+          client.delete(Uri.parse('$baseUrl/ai-assistant'), headers: headers),
+    );
+    final data = _decodeMapResponse(response);
+    if (response.statusCode == 200) {
+      data['success'] ??= true;
+      return data;
+    }
+    data['success'] = false;
+    data['status_code'] = response.statusCode;
+    return data;
   }
 }

@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
 const _teal = Color(0xFF0F796B);
-const _darkTeal = Color(0xFF005C4F);
-const _mint = Color(0xFFEAF7F4);
-const _border = Color(0xFFDCEDE8);
+const _darkTeal = Color(0xFF0B6357);
+const _mint = Color(0xFFEEF5F3);
+const _border = Color(0xFFDDEAE6);
 const _gradient = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: [Color(0xFF19B5A1), Color(0xFF108779)],
+  colors: [Color(0xFF0B6357), Color(0xFF0F796B)],
 );
 
 class CategoryScreen extends StatefulWidget {

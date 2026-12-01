@@ -26,11 +26,11 @@ class ArticleDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FBFF),
+      backgroundColor: const Color(0xFFF4F8F7),
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: const Color(0xFFF7FBFF),
-        foregroundColor: const Color(0xFF0D5C9E),
+        backgroundColor: const Color(0xFF0B6357),
+        foregroundColor: Colors.white,
         title: const Text('Detail Artikel'),
         actions: [IconButton(icon: const Icon(Icons.share), onPressed: () {})],
       ),
@@ -94,13 +94,13 @@ class ArticleDetailScreen extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0D5C9E).withValues(alpha: 0.12),
+                  color: const Color(0xFFEEF5F3),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
                   category,
                   style: const TextStyle(
-                    color: Color(0xFF0D5C9E),
+                    color: Color(0xFF0B6357),
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
                   ),
@@ -117,7 +117,7 @@ class ArticleDetailScreen extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              color: Color(0xFF0F2D4A),
+              color: Color(0xFF0F2623),
               fontSize: 22,
               fontWeight: FontWeight.bold,
             ),
@@ -138,7 +138,7 @@ class ArticleDetailScreen extends StatelessWidget {
                   Text(
                     author,
                     style: const TextStyle(
-                      color: Color(0xFF0F2D4A),
+                      color: Color(0xFF0F2623),
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -181,7 +181,7 @@ class ArticleDetailScreen extends StatelessWidget {
           return const SizedBox(
             height: 118,
             child: Center(
-              child: CircularProgressIndicator(color: Color(0xFF0D5C9E)),
+              child: CircularProgressIndicator(color: Color(0xFF0B6357)),
             ),
           );
         }
@@ -203,7 +203,7 @@ class ArticleDetailScreen extends StatelessWidget {
             const Text(
               'Rekomendasi Artikel',
               style: TextStyle(
-                color: Color(0xFF0D5C9E),
+                color: Color(0xFF0B6357),
                 fontWeight: FontWeight.bold,
                 fontSize: 18,
               ),
@@ -282,7 +282,7 @@ class ArticleDetailScreen extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xFF0D5C9E),
+                      color: Color(0xFF0B6357),
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -293,7 +293,7 @@ class ArticleDetailScreen extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xFF0F2D4A),
+                      color: Color(0xFF0F2623),
                       fontSize: 14,
                       height: 1.25,
                       fontWeight: FontWeight.w800,
@@ -315,7 +315,7 @@ class ArticleDetailScreen extends StatelessWidget {
       color: const Color(0xFFE8F4ED),
       child: const Icon(
         Icons.article_outlined,
-        color: Color(0xFF0D5C9E),
+        color: Color(0xFF0B6357),
         size: 30,
       ),
     );

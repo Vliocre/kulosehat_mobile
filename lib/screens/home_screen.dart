@@ -9,9 +9,13 @@ import '../widgets/helavio_feature_icon.dart';
 import '../widgets/helavio_home_skeleton.dart';
 import '../widgets/helavio_customer_service.dart';
 import 'article_detail_screen.dart';
+import 'atur_fitur_screen.dart';
 import 'category_screen.dart';
 import 'explore_screen.dart';
+import 'faskes_terdekat_screen.dart';
 import 'keluhan_screen.dart';
+import 'pesan_masuk_screen.dart';
+import 'premium_plans_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? loadArticles;
@@ -36,6 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _api = ApiService();
   final _search = TextEditingController();
   List<HealthArticle> _articles = [];
+  List<DoctorOption> _doctors = [];
   Map<String, dynamic>? _user;
   bool _loading = true;
   bool _failed = false;
@@ -59,8 +64,11 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
     try {
-      // Account and articles resolve independently; neither can hang the other.
+      // Account, doctors, and articles resolve independently; neither can hang the other.
       _loadAccount();
+      if (widget.loadArticles == null) {
+        _loadDoctors();
+      }
       final articles = await (widget.loadArticles?.call() ?? _api.getArticles())
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
@@ -103,6 +111,26 @@ class _HomeScreenState extends State<HomeScreen> {
       // Keep cached account data, or the existing unavailable-value dashes.
     } finally {
       if (mounted) setState(() => _userLoading = false);
+    }
+  }
+
+  Future<void> _loadDoctors() async {
+    try {
+      final res = await _api.getDoctors().timeout(const Duration(seconds: 6));
+      if (!mounted) return;
+      if (res['success'] == true && res['data'] is Map) {
+        final data = Map<String, dynamic>.from(res['data'] as Map);
+        final raw = data['doctors'] is List ? data['doctors'] as List : const [];
+        final parsed = raw
+            .whereType<Map>()
+            .map((d) => DoctorOption.fromJson(Map<String, dynamic>.from(d)))
+            .toList();
+        if (parsed.isNotEmpty) {
+          setState(() => _doctors = parsed);
+        }
+      }
+    } catch (_) {
+      // Keep default layout cards when offline or unauthenticated.
     }
   }
 
@@ -189,8 +217,16 @@ class _HomeScreenState extends State<HomeScreen> {
         context,
         MaterialPageRoute<void>(builder: (_) => const CategoryScreen()),
       );
-    } else {
-      showHelavioUnavailable(context, index == 2 ? 'Pesan' : 'Langganan');
+    } else if (index == 2) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const PesanMasukScreen()),
+      );
+    } else if (index == 3) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const PremiumPlansScreen()),
+      );
     }
   }
 
@@ -207,7 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final scale = constraints.maxWidth / 393;
         final topInset = MediaQuery.paddingOf(context).top;
         return ColoredBox(
-          color: Colors.white,
+          color: const Color(0xFFF4F8F7),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -221,9 +257,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(18 * scale),
                     gradient: const LinearGradient(
-                      begin: Alignment.topRight,
-                      end: Alignment.bottomLeft,
-                      colors: [Color(0xC200937F), Color(0xFF00D0B4)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF0B6357), Color(0xFF0F796B)],
                     ),
                   ),
                 ),
@@ -255,6 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: SingleChildScrollView(
                               key: const ValueKey('helavio-content-scroll'),
                               physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.only(bottom: 92),
                               child: _scaled(724, scale, _revealedContent()),
                             ),
                           ),
@@ -579,7 +616,12 @@ class _HomeScreenState extends State<HomeScreen> {
           273,
           349,
           48,
-          () => showHelavioUnavailable(context, 'Fasilitas kesehatan terdekat'),
+          () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => const FaskesTerdekatScreen(),
+            ),
+          ),
         ),
         _box(
           27,
@@ -652,7 +694,13 @@ class _HomeScreenState extends State<HomeScreen> {
           335,
           101,
           38,
-          () => showHelavioUnavailable(context, 'Atur fitur'),
+          () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  AturFiturScreen(onNotifications: widget.onNotifications),
+            ),
+          ),
         ),
       ],
     );
@@ -765,7 +813,7 @@ class _HomeScreenState extends State<HomeScreen> {
           clipBehavior: Clip.none,
           child: Row(
             children: [
-              for (var i = 0; i < 4; i++)
+              for (var i = 0; i < (_doctors.isNotEmpty ? _doctors.length : 4); i++)
                 Padding(
                   padding: const EdgeInsets.only(right: 10),
                   child: _doctor(i),
@@ -775,7 +823,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       _text(
-        'Pratinjau desain • konsultasi dokter belum tersedia',
+        _doctors.isNotEmpty
+            ? 'Dokter terverifikasi • sinkron dengan website Helavio'
+            : 'Masuk untuk memuat dokter terverifikasi Helavio',
         26,
         695,
         349,
@@ -820,7 +870,13 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget _doctor(int index) {
-    final name = ['dr. Ironi', 'dr. Dokter', 'dr. Rusdi', 'dr. Rusdi'][index];
+    final DoctorOption? realDoctor =
+        index < _doctors.length ? _doctors[index] : null;
+    final name =
+        realDoctor?.name ??
+        ['dr. Ironi', 'dr. Dokter', 'dr. Rusdi', 'dr. Rusdi'][index % 4];
+    final specialty = realDoctor?.specialty ?? 'Dokter umum';
+    final badge = realDoctor != null ? 'Terverifikasi' : 'Contoh profil';
     return SizedBox(
       width: 134,
       height: 184,
@@ -855,7 +911,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'rectangle92',
                     'rectangle93',
                     'rectangle93',
-                  ][index],
+                  ][index % 4],
                   'png',
                 ),
                 fit: BoxFit.cover,
@@ -864,7 +920,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           _text(name, 8, 110, 80, 12, 10, weight: FontWeight.w700),
           _text(
-            'Dokter umum',
+            specialty,
             8,
             123,
             100,
@@ -872,7 +928,7 @@ class _HomeScreenState extends State<HomeScreen> {
             5,
             color: const Color(0xFF848484),
           ),
-          _text('Contoh profil', 87, 113, 42, 8, 5),
+          _text(badge, 87, 113, 42, 8, 5),
           _asset('ellipse41', 8, 154, 21, 21),
           _asset('ellipse41', 35, 154, 21, 21),
           _asset('ant_design_star_filled', 10, 156, 17, 17),
@@ -903,7 +959,13 @@ class _HomeScreenState extends State<HomeScreen> {
             0,
             134,
             146,
-            () => showHelavioUnavailable(context, 'Profil dokter'),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    PesanMasukScreen(preselectedDoctorId: realDoctor?.id),
+              ),
+            ),
           ),
           _tap(
             'Ulasan $name',
@@ -927,7 +989,13 @@ class _HomeScreenState extends State<HomeScreen> {
             148,
             67,
             36,
-            () => showHelavioUnavailable(context, 'Chat dokter'),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    PesanMasukScreen(preselectedDoctorId: realDoctor?.id),
+              ),
+            ),
           ),
         ],
       ),

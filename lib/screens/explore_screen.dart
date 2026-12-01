@@ -279,19 +279,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
         ),
       );
   LinearGradient _gradient(double width, double height) {
-    final angle = 239.69554198764914 * math.pi / 180;
-    final dx = math.sin(angle), dy = -math.cos(angle);
-    final length = width * dx.abs() + height * dy.abs();
-    const teal = Color(0xFF3DAD9E), mint = Color(0xFF00D0B4);
-    return LinearGradient(
-      begin: Alignment(-dx * length / width, -dy * length / height),
-      end: Alignment(dx * length / width, dy * length / height),
-      colors: [
-        teal,
-        teal,
-        Color.lerp(teal, mint, (1 - .43435) / (1.0364 - .43435))!,
-      ],
-      stops: const [0, .43435, 1],
+    return const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFF0B6357), Color(0xFF0F796B)],
     );
   }
 
@@ -302,7 +293,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       statusBarIconBrightness: Brightness.light,
     ),
     child: Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF4F8F7),
       body: LayoutBuilder(
         builder: (context, box) {
           final scale = box.maxWidth / 393;

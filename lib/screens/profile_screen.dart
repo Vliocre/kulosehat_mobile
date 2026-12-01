@@ -172,7 +172,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return const CircleAvatar(
       radius: 62,
       backgroundColor: Color(0xFFE8F4ED),
-      child: Icon(Icons.person, size: 48, color: Color(0xFF0D5C9E)),
+      child: Icon(Icons.person, size: 48, color: Color(0xFF0B6357)),
     );
   }
 
@@ -308,11 +308,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FBFF),
+      backgroundColor: const Color(0xFFF4F8F7),
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: const Color(0xFFF7FBFF),
-        foregroundColor: const Color(0xFF0D5C9E),
+        backgroundColor: const Color(0xFF0B6357),
+        foregroundColor: Colors.white,
         title: const Text('Profil Saya'),
       ),
       body: SafeArea(
@@ -345,7 +345,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Container(
                             padding: const EdgeInsets.all(10),
                             decoration: const BoxDecoration(
-                              color: Color(0xFF0D5C9E),
+                              color: Color(0xFF0B6357),
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
@@ -363,7 +363,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D5C9E),
+                        color: Color(0xFF0B6357),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -373,7 +373,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0D5C9E),
+                          backgroundColor: const Color(0xFF0B6357),
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(18),
@@ -425,8 +425,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 width: double.infinity,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0D5C9E),
-                    side: const BorderSide(color: Color(0xFF0D5C9E)),
+                    foregroundColor: const Color(0xFF0B6357),
+                    side: const BorderSide(color: Color(0xFF0B6357)),
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(18),
@@ -468,7 +468,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         child: Column(
           children: [
-            Icon(icon, color: const Color(0xFF0D5C9E)),
+            Icon(icon, color: const Color(0xFF0B6357)),
             const SizedBox(height: 10),
             Text(
               title,
@@ -485,7 +485,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF0D5C9E),
+                color: Color(0xFF0B6357),
               ),
             ),
           ],
@@ -522,10 +522,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0D5C9E).withValues(alpha: 0.12),
+                  color: const Color(0xFF0B6357).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: const Color(0xFF0D5C9E)),
+                child: Icon(icon, color: const Color(0xFF0B6357)),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -536,7 +536,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       title,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D5C9E),
+                        color: Color(0xFF0B6357),
                       ),
                     ),
                     const SizedBox(height: 6),

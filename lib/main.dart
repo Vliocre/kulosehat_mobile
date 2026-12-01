@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
+import 'screens/account_screen.dart';
+import 'screens/alice_ai_screen.dart';
 import 'screens/bmi_calculator_screen.dart';
 import 'screens/explore_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/landing_page.dart';
 import 'screens/login_screen.dart';
-import 'screens/register_screen.dart';
-import 'widgets/helavio_ui.dart';
-import 'screens/account_screen.dart';
 import 'screens/notifications_screen.dart';
+import 'screens/register_screen.dart';
 import 'services/notification_inbox.dart';
+import 'theme/helavio_theme.dart';
+import 'widgets/helavio_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,72 +33,82 @@ class MyApp extends StatelessWidget {
           useMaterial3: true,
           fontFamily: 'Inter',
           colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF03A79D),
-            primary: const Color(0xFF03A79D),
-            secondary: const Color(0xFF64F6E2),
-            tertiary: const Color(0xFF51EBEB),
-            surface: Colors.white,
-            error: const Color(0xFFE74C3C),
+            seedColor: HelavioColors.tealDark,
+            primary: HelavioColors.tealDark,
+            secondary: HelavioColors.teal,
+            surface: HelavioColors.surface,
+            error: HelavioColors.danger,
             brightness: Brightness.light,
           ),
-          scaffoldBackgroundColor: Colors.white,
+          scaffoldBackgroundColor: HelavioColors.canvas,
           appBarTheme: const AppBarTheme(
             surfaceTintColor: Colors.transparent,
-            foregroundColor: Color(0xFF0D5C9E),
+            foregroundColor: Colors.white,
             elevation: 0,
-            backgroundColor: Colors.white,
+            backgroundColor: HelavioColors.tealDark,
           ),
           cardTheme: const CardThemeData(
-            elevation: 2,
+            elevation: 0,
+            color: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.all(Radius.circular(20)),
             ),
           ),
           elevatedButtonTheme: ElevatedButtonThemeData(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF00A876),
+              backgroundColor: HelavioColors.tealDark,
               foregroundColor: Colors.white,
-              elevation: 4,
+              elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
               ),
               textStyle: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              backgroundColor: HelavioColors.tealDark,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
           ),
           outlinedButtonTheme: OutlinedButtonThemeData(
             style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF00A876),
-              side: const BorderSide(color: Color(0xFF00A876), width: 2),
+              foregroundColor: HelavioColors.tealDark,
+              side: const BorderSide(color: HelavioColors.tealDark, width: 1.5),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
           ),
           inputDecorationTheme: InputDecorationTheme(
             filled: true,
-            fillColor: Colors.white,
+            fillColor: HelavioColors.softTint,
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 16,
+              horizontal: 16,
+              vertical: 14,
             ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: HelavioColors.border),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: HelavioColors.border),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: const BorderSide(color: Color(0xFF00A876), width: 2),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: HelavioColors.tealDark,
+                width: 1.6,
+              ),
             ),
-            prefixIconColor: const Color(0xFF40B0D4),
-            suffixIconColor: const Color(0xFF40B0D4),
           ),
         ),
         home: const RootPage(),
@@ -158,6 +170,7 @@ class _HomePageScaffold extends StatefulWidget {
 class _HomePageScaffoldState extends State<_HomePageScaffold> {
   int _currentIndex = 0;
   bool _notificationsOpen = false;
+  bool _navCollapsed = false;
   late final NotificationInbox _inbox;
 
   @override
@@ -182,19 +195,51 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
     super.dispose();
   }
 
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta ?? 0;
+      if (delta > 6 && notification.metrics.pixels > 48 && !_navCollapsed) {
+        setState(() => _navCollapsed = true);
+      } else if (notification.metrics.pixels <= 8 && _navCollapsed) {
+        setState(() => _navCollapsed = false);
+      }
+    }
+    return false;
+  }
+
   List<Widget> get _pages => [
     HomeScreen(
       unreadNotifications: _inbox.unreadCount,
-      onNotifications: () => setState(() => _notificationsOpen = true),
+      onNotifications: () => setState(() {
+        _notificationsOpen = true;
+        _navCollapsed = false;
+      }),
     ),
-    ExploreScreen(onBack: () => setState(() => _currentIndex = 0)),
-    const BmiCalculatorScreen(),
+    ExploreScreen(
+      onBack: () => setState(() {
+        _currentIndex = 0;
+        _navCollapsed = false;
+      }),
+    ),
+    BmiCalculatorScreen(
+      onOpenArticles: () => setState(() {
+        _currentIndex = 1;
+        _navCollapsed = false;
+      }),
+    ),
     AccountScreen(
-      onNotifications: () => setState(() => _notificationsOpen = true),
+      onNotifications: () => setState(() {
+        _notificationsOpen = true;
+        _navCollapsed = false;
+      }),
     ),
     NotificationsScreen(
       inbox: _inbox,
-      onBack: () => setState(() => _notificationsOpen = false),
+      onBack: () => setState(() {
+        _notificationsOpen = false;
+        _navCollapsed = false;
+      }),
     ),
   ];
 
@@ -208,37 +253,55 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
         }
       },
       child: Scaffold(
+        backgroundColor: HelavioColors.canvas,
         extendBody: true,
-        body: Padding(
-          padding: EdgeInsets.only(
-            bottom:
-                63 * MediaQuery.sizeOf(context).width / 393 +
-                MediaQuery.viewPaddingOf(context).bottom,
-          ),
-          child: IndexedStack(
-            index: _notificationsOpen ? 4 : _currentIndex,
-            children: _pages,
-          ),
-        ),
-        bottomNavigationBar: HelavioHomeNavigation(
-          currentIndex: _notificationsOpen
-              ? -1
-              : const [0, 1, 3, 4][_currentIndex],
-          onTap: (index) {
-            if (index != 2) setState(() => _notificationsOpen = false);
-            switch (index) {
-              case 0:
-                setState(() => _currentIndex = 0);
-              case 1:
-                setState(() => _currentIndex = 1);
-              case 2:
-                showHelavioUnavailable(context, 'Alice AI');
-              case 3:
-                setState(() => _currentIndex = 2);
-              case 4:
-                setState(() => _currentIndex = 3);
-            }
-          },
+        body: Stack(
+          children: [
+            NotificationListener<ScrollNotification>(
+              onNotification: _onScrollNotification,
+              child: IndexedStack(
+                index: _notificationsOpen ? 4 : _currentIndex,
+                children: _pages,
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: HelavioHomeNavigation(
+                currentIndex: _notificationsOpen
+                    ? -1
+                    : const [0, 1, 3, 4][_currentIndex],
+                collapsed: _navCollapsed,
+                unreadCount: _inbox.unreadCount,
+                onExpand: () => setState(() => _navCollapsed = false),
+                onTap: (index) {
+                  if (index == 2) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AliceAiScreen(),
+                      ),
+                    );
+                    return;
+                  }
+                  setState(() {
+                    _notificationsOpen = false;
+                    _navCollapsed = false;
+                    switch (index) {
+                      case 0:
+                        _currentIndex = 0;
+                      case 1:
+                        _currentIndex = 1;
+                      case 3:
+                        _currentIndex = 2;
+                      case 4:
+                        _currentIndex = 3;
+                    }
+                  });
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

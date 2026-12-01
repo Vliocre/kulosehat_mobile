@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
+import '../widgets/turnstile_captcha_widget.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -10,24 +12,70 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
+  static const _tealDark = Color(0xFF0B6357);
+  static const _teal = Color(0xFF0F796B);
+  static const _canvas = Color(0xFFF4F8F7);
+  static const _ink = Color(0xFF0F2623);
+  static const _muted = Color(0xFF526A65);
+
   final TextEditingController nameController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
   final TextEditingController confirmController = TextEditingController();
+  final TurnstileCaptchaController _turnstileController =
+      TurnstileCaptchaController();
 
   bool obscurePassword = true;
   bool obscureConfirm = true;
   bool isLoading = false;
+  bool _loadingCaptcha = true;
+  bool _captchaRequired = false;
+  bool _isDoctorTab = false;
+  String? _captchaWidgetUrl;
+  String? _turnstileToken;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCaptchaConfig();
+  }
+
+  Future<void> _loadCaptchaConfig() async {
+    final auth = context.read<AuthProvider>();
+    final config = await auth.fetchCaptchaConfig();
+    if (!mounted) return;
+    final enabled = config['enabled'] == true;
+    final widgetUrl =
+        config['widget_url']?.toString() ??
+        '${ApiService.webBaseUrl}/captcha/turnstile';
+    setState(() {
+      _loadingCaptcha = false;
+      _captchaRequired = enabled;
+      _captchaWidgetUrl = enabled ? widgetUrl : null;
+    });
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    confirmController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FBFF),
+      backgroundColor: _canvas,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: const Color(0xFFF7FBFF),
-        foregroundColor: const Color(0xFF0D5C9E),
-        title: const Text('Daftar Akun Baru'),
+        backgroundColor: _tealDark,
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Daftar Akun Baru',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -35,16 +83,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(28),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFDDEAE6)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 24,
+                      color: _ink.withValues(alpha: 0.05),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
                     ),
                   ],
                 ),
@@ -53,70 +102,137 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   children: [
                     Center(
                       child: Container(
-                        width: 68,
-                        height: 68,
+                        width: 62,
+                        height: 62,
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [Color(0xFF0D5C9E), Color(0xFF00A876)],
+                            colors: [_tealDark, _teal],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(18),
                         ),
                         child: const Icon(
-                          Icons.health_and_safety,
+                          Icons.health_and_safety_rounded,
                           color: Colors.white,
-                          size: 32,
+                          size: 30,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
                     const Center(
                       child: Text(
-                        'Buat Akun Baru',
+                        'Buat Akun Helavio',
                         style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0D5C9E),
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: _ink,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     const Center(
                       child: Text(
-                        'Daftar untuk mulai mendapatkan rekomendasi kesehatan personal.',
+                        'Satu akun terhubung untuk aplikasi mobile dan website Helavio.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Color(0xFF647D8C),
-                          fontSize: 14,
-                          height: 1.6,
+                          color: _muted,
+                          fontSize: 13.5,
+                          height: 1.5,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF5F3),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => _isDoctorTab = false),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: !_isDoctorTab
+                                      ? _tealDark
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  'Pengguna',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: !_isDoctorTab
+                                        ? Colors.white
+                                        : _muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => _isDoctorTab = true),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _isDoctorTab
+                                      ? _tealDark
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  'Dokter',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: _isDoctorTab
+                                        ? Colors.white
+                                        : _muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     buildTextField(
                       controller: nameController,
                       hint: 'Nama lengkap',
-                      icon: Icons.person_outline,
+                      icon: Icons.person_outline_rounded,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     buildTextField(
                       controller: emailController,
-                      hint: 'Email atau nomor HP',
+                      hint: 'Alamat email',
                       icon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     buildTextField(
                       controller: passwordController,
-                      hint: 'Kata sandi',
-                      icon: Icons.lock_outline,
+                      hint: 'Kata sandi (min. 8 karakter)',
+                      icon: Icons.lock_outline_rounded,
                       obscure: obscurePassword,
                       suffix: IconButton(
                         icon: Icon(
                           obscurePassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                          color: Colors.grey[600],
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: _muted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -125,18 +241,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         },
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     buildTextField(
                       controller: confirmController,
                       hint: 'Konfirmasi kata sandi',
-                      icon: Icons.lock_outline,
+                      icon: Icons.lock_outline_rounded,
                       obscure: obscureConfirm,
                       suffix: IconButton(
                         icon: Icon(
                           obscureConfirm
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                          color: Colors.grey[600],
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: _muted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -145,13 +261,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         },
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D5C9E),
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(height: 16),
+                    if (_loadingCaptcha)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _tealDark,
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (_captchaRequired && _captchaWidgetUrl != null)
+                      TurnstileCaptchaWidget(
+                        widgetUrl: _captchaWidgetUrl!,
+                        controller: _turnstileController,
+                        onTokenChanged: (token) {
+                          setState(() => _turnstileToken = token);
+                        },
+                      ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _tealDark,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
                       onPressed: isLoading
@@ -170,49 +309,74 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               'Daftar Sekarang',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     const Center(
                       child: Text(
                         'Atau daftar dengan',
-                        style: TextStyle(color: Color(0xFF647D8C)),
+                        style: TextStyle(color: _muted, fontSize: 13),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: socialButton(
-                            'Google',
-                            Icons.g_mobiledata,
-                            () => _handleGoogleSignIn(context),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: socialButton('Apple', Icons.apple, () {}),
-                        ),
-                      ],
+                    const SizedBox(height: 14),
+                    socialButton(
+                      'Daftar dengan Google',
+                      Icons.g_mobiledata_rounded,
+                      () => _handleGoogleSignIn(context),
                     ),
-                    const SizedBox(height: 22),
-                    Center(
-                      child: Text.rich(
-                        TextSpan(
-                          text: 'Sudah punya akun? ',
-                          style: const TextStyle(color: Color(0xFF647D8C)),
-                          children: [
-                            TextSpan(
-                              text: 'Masuk sekarang',
-                              style: const TextStyle(
-                                color: Color(0xFF0D5C9E),
-                                fontWeight: FontWeight.bold,
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF5F3),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: _isDoctorTab ? _tealDark : _muted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Daftar sebagai Dokter? Verifikasi IDI, STR, dan SIP dilakukan melalui portal web Helavio.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: _isDoctorTab ? _ink : _muted,
+                                fontWeight: _isDoctorTab
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                height: 1.4,
                               ),
                             ),
-                          ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text.rich(
+                          TextSpan(
+                            text: 'Sudah punya akun? ',
+                            style: TextStyle(color: _muted, fontSize: 13.5),
+                            children: [
+                              TextSpan(
+                                text: 'Masuk sekarang',
+                                style: TextStyle(
+                                  color: _tealDark,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -232,52 +396,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
     required IconData icon,
     bool obscure = false,
     Widget? suffix,
+    TextInputType? keyboardType,
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF2F7F8),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE0E6E8)),
+        color: const Color(0xFFF4FAF8),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFD5E6E1)),
       ),
       child: TextField(
         controller: controller,
         obscureText: obscure,
+        keyboardType: keyboardType,
+        style: const TextStyle(color: _ink, fontSize: 14),
         decoration: InputDecoration(
-          prefixIcon: Icon(icon, color: const Color(0xFF0D5C9E)),
+          prefixIcon: Icon(icon, color: _tealDark),
           suffixIcon: suffix,
           hintText: hint,
-          hintStyle: const TextStyle(color: Color(0xFF8A9AA6)),
+          hintStyle: const TextStyle(color: Color(0xFF7B938D)),
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 18),
+          contentPadding: const EdgeInsets.symmetric(vertical: 16),
         ),
       ),
     );
   }
 
   Widget socialButton(String text, IconData icon, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE0E6E8)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: const Color(0xFF0D5C9E)),
-            const SizedBox(width: 8),
-            Text(
-              text,
-              style: const TextStyle(
-                color: Color(0xFF0D5C9E),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+    return OutlinedButton.icon(
+      onPressed: isLoading ? null : onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _tealDark,
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        side: const BorderSide(color: Color(0xFFD5E6E1)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      icon: Icon(icon, size: 22),
+      label: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
       ),
     );
   }
@@ -287,12 +443,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final navigator = Navigator.of(context);
     final name = nameController.text.trim();
     final email = emailController.text.trim();
-    final password = passwordController.text.trim();
-    final confirm = confirmController.text.trim();
+    final password = passwordController.text;
+    final confirm = confirmController.text;
 
     if (name.isEmpty || email.isEmpty || password.isEmpty || confirm.isEmpty) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Semua field wajib diisi.')),
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Kata sandi minimal 8 karakter.')),
       );
       return;
     }
@@ -304,6 +467,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
+    if (_captchaRequired &&
+        (_turnstileToken == null || _turnstileToken!.isEmpty)) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Selesaikan verifikasi keamanan terlebih dahulu.'),
+        ),
+      );
+      return;
+    }
+
     setState(() {
       isLoading = true;
     });
@@ -311,20 +484,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final auth = context.read<AuthProvider>();
 
     try {
-      final ok = await auth.registerWithEmail(name, email, password, confirm);
+      final ok = await auth.registerWithEmail(
+        name,
+        email,
+        password,
+        confirm,
+        turnstileToken: _turnstileToken,
+      );
 
       if (ok) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Registrasi berhasil, silakan login.')),
+          const SnackBar(content: Text('Registrasi berhasil.')),
         );
         if (!mounted) return;
         navigator.pop();
       } else {
+        if (_captchaRequired) {
+          _turnstileToken = null;
+          _turnstileController.reset();
+        }
         messenger.showSnackBar(
           SnackBar(content: Text(auth.errorMessage ?? 'Registrasi gagal.')),
         );
       }
     } catch (_) {
+      if (_captchaRequired) {
+        _turnstileToken = null;
+        _turnstileController.reset();
+      }
       messenger.showSnackBar(
         const SnackBar(content: Text('Tidak bisa terhubung ke server.')),
       );
