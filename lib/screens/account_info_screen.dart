@@ -64,7 +64,7 @@ class AccountInfoScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
-    final name = user?['name'] as String? ?? 'Pengguna KuloSehat';
+    final name = user?['name'] as String? ?? 'Pengguna Helavio';
     final email = user?['email'] as String? ?? 'belum ada email';
     final phone = user?['phone'] as String? ?? '-';
     final age = user?['age']?.toString() ?? '-';
@@ -138,7 +138,7 @@ class AccountInfoScreen extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const ProfileScreen(),
+                      builder: (_) => const ProfileScreen(startEditing: true),
                     ),
                   );
                 },

@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../auth_service.dart';
 import '../services/api_service.dart';
 
 class AuthProvider with ChangeNotifier {
-  final ApiService _api = ApiService();
+  final ApiService _api;
   final AuthService _authService = AuthService();
 
   bool isLoading = false;
@@ -13,17 +14,24 @@ class AuthProvider with ChangeNotifier {
   Map<String, dynamic>? user;
   String? avatarPath;
 
-  AuthProvider() {
+  AuthProvider({ApiService? api}) : _api = api ?? ApiService() {
     _loadSession();
   }
 
   Future<void> _loadSession() async {
-    token = await _api.getToken();
-    user = await _api.getSavedUser();
-    avatarPath = await _api.getSavedAvatarPath();
-    await _applySavedProfileOverride();
-    isInitialized = true;
-    notifyListeners();
+    try {
+      token = await _api.getToken();
+      user = await _api.getSavedUser();
+      avatarPath = await _api.getSavedAvatarPath();
+      await _applySavedProfileOverride();
+    } catch (_) {
+      token = null;
+      user = null;
+      errorMessage = 'Sesi tidak dapat dibaca. Silakan masuk kembali.';
+    } finally {
+      isInitialized = true;
+      notifyListeners();
+    }
   }
 
   Map<String, dynamic>? _extractUserMap(dynamic payload) {
@@ -63,7 +71,9 @@ class AuthProvider with ChangeNotifier {
 
   Future<void> _refreshUserFromProfile({Map<String, dynamic>? fallback}) async {
     try {
-      final profile = await _api.getProfile();
+      final profile = await _api.getProfile().timeout(
+        const Duration(seconds: 3),
+      );
       final freshUser = _extractUserMap(profile);
       if (freshUser != null) {
         user = freshUser;
@@ -101,6 +111,7 @@ class AuthProvider with ChangeNotifier {
     String password,
     String confirm,
   ) async {
+    if (isLoading) return false;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
@@ -119,6 +130,10 @@ class AuthProvider with ChangeNotifier {
       }
       errorMessage = _extractError(data);
       return false;
+    } on TimeoutException {
+      errorMessage =
+          'Server tidak merespons. Periksa koneksi server lalu coba lagi.';
+      return false;
     } catch (_) {
       errorMessage = 'Tidak bisa terhubung ke server.';
       return false;
@@ -129,6 +144,7 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<bool> loginWithEmail(String email, String password) async {
+    if (isLoading) return false;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
@@ -148,6 +164,10 @@ class AuthProvider with ChangeNotifier {
       }
       errorMessage = _extractError(data);
       return false;
+    } on TimeoutException {
+      errorMessage =
+          'Server tidak merespons. Periksa koneksi server lalu coba lagi.';
+      return false;
     } catch (_) {
       errorMessage = 'Tidak bisa terhubung ke server.';
       return false;
@@ -158,6 +178,7 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<bool> loginWithGoogle() async {
+    if (isLoading) return false;
     isLoading = true;
     errorMessage = null;
     notifyListeners();
@@ -253,12 +274,15 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await _authService.signOut();
-    await _api.logout();
     token = null;
     user = null;
     avatarPath = null;
     notifyListeners();
+    try {
+      await _authService.signOut();
+    } finally {
+      await _api.logout();
+    }
   }
 
   String _extractError(Map<String, dynamic> data) {

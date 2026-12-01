@@ -1,9 +1,29 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
+  ApiService({
+    http.Client? client,
+    this.requestTimeout = const Duration(seconds: 12),
+  }) : _client = client;
+
+  final http.Client? _client;
+  final Duration requestTimeout;
+
+  // Close the transport on timeout as well: a late response must not save a session.
+  Future<http.Response> _authRequest(
+    Future<http.Response> Function(http.Client) send,
+  ) async {
+    final client = _client ?? http.Client();
+    try {
+      return await send(client).timeout(requestTimeout);
+    } finally {
+      if (_client == null) client.close();
+    }
+  }
+
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
   );
@@ -17,11 +37,35 @@ class ApiService {
   }
 
   static String get _defaultBaseUrl {
+    // Saat debug di HP via USB, `adb reverse` meneruskan localhost HP ke
+    // Laravel yang berjalan di komputer. Build release tetap memakai server
+    // produksi.
+    if (kDebugMode) {
+      return 'http://127.0.0.1:8000/api';
+    }
     return 'https://kulosehat.site/api';
   }
 
   static String _normalizeBaseUrl(String url) {
     return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  }
+
+  /// Laravel may generate image_url with APP_URL=localhost. On an Android
+  /// device, that host and the missing port do not point to the API server.
+  static String articleImageUrl(String imageUrl, {String imagePath = ''}) {
+    final apiOrigin = Uri.parse(baseUrl).origin;
+    if (imagePath.isNotEmpty && !imagePath.startsWith('http')) {
+      final path = imagePath.startsWith('storage/')
+          ? imagePath
+          : 'storage/${imagePath.replaceFirst(RegExp(r'^/+'), '')}';
+      return '$apiOrigin/$path';
+    }
+    final parsed = Uri.tryParse(imageUrl);
+    if (parsed == null || !parsed.hasScheme) return '';
+    if (const ['localhost', '127.0.0.1', '0.0.0.0'].contains(parsed.host)) {
+      return '$apiOrigin${parsed.path}${parsed.hasQuery ? '?${parsed.query}' : ''}';
+    }
+    return imageUrl;
   }
 
   Future<String?> _getToken() async {
@@ -101,7 +145,10 @@ class ApiService {
   }
 
   Future<Map<String, String>> _getHeaders() async {
-    final token = await _getToken();
+    String? token;
+    try {
+      token = await _getToken().timeout(const Duration(seconds: 1));
+    } catch (_) {}
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -110,24 +157,26 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> login(String email, String password) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password}),
+    final response = await _authRequest(
+      (client) => client.post(
+        Uri.parse('$baseUrl/login'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
     );
 
-    final data = jsonDecode(response.body);
+    final data = _decodeMapResponse(response);
 
-    if (response.statusCode == 200 && data['success'] == true) {
-      final token = _extractToken(data);
-      final user = data['user'] ?? data['data']?['user'];
-
-      if (token != null) {
-        await _saveToken(token.toString());
-      }
-      if (user != null) {
-        await _saveUser(user);
-      }
+    if (_isAuthSuccess(response.statusCode, data)) {
+      await _saveAuthData(data);
+    } else {
+      data['success'] = false;
+      data.remove('token');
+      data.remove('access_token');
+      data.remove('data');
     }
 
     return data;
@@ -140,17 +189,22 @@ class ApiService {
     String? phone,
     int? age,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/register'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'name': name,
-        'email': email,
-        'password': password,
-        'password_confirmation': password,
-        'phone': phone,
-        'age': age,
-      }),
+    final response = await _authRequest(
+      (client) => client.post(
+        Uri.parse('$baseUrl/register'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'name': name,
+          'email': email,
+          'password': password,
+          'password_confirmation': password,
+          'phone': phone,
+          'age': age,
+        }),
+      ),
     );
 
     final data = jsonDecode(response.body);
@@ -199,13 +253,15 @@ class ApiService {
     Map<String, dynamic>? lastData;
 
     for (final endpoint in endpoints) {
-      final response = await http.post(
-        Uri.parse('$baseUrl/$endpoint'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode(payload),
+      final response = await _authRequest(
+        (client) => client.post(
+          Uri.parse('$baseUrl/$endpoint'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: jsonEncode(payload),
+        ),
       );
 
       final data = _decodeMapResponse(response);
@@ -278,7 +334,9 @@ class ApiService {
   Future<void> logout() async {
     final headers = await _getHeaders();
     try {
-      await http.post(Uri.parse('$baseUrl/logout'), headers: headers);
+      await http
+          .post(Uri.parse('$baseUrl/logout'), headers: headers)
+          .timeout(const Duration(seconds: 3));
     } catch (e, stackTrace) {
       debugPrint('Logout request failed: $e');
       debugPrint('$stackTrace');
@@ -287,17 +345,20 @@ class ApiService {
   }
 
   Future<bool> isLoggedIn() async {
-    final token = await _getToken();
+    String? token;
+    try {
+      token = await _getToken().timeout(const Duration(seconds: 1));
+    } catch (_) {}
     return token != null;
   }
 
   Future<Map<String, dynamic>> getProfile() async {
     final headers = await _getHeaders();
-    final response = await http.get(
-      Uri.parse('$baseUrl/profile'),
-      headers: headers,
+    final response = await _authRequest(
+      (client) => client.get(Uri.parse('$baseUrl/profile'), headers: headers),
     );
-    return jsonDecode(response.body);
+    if (response.statusCode != 200) return {};
+    return _decodeMapResponse(response);
   }
 
   Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> data) async {
@@ -312,30 +373,36 @@ class ApiService {
 
   Future<List<dynamic>> getArticles() async {
     final headers = await _getHeaders();
-    final response = await http.get(
-      Uri.parse('$baseUrl/articles'),
-      headers: headers,
+    final response = await _authRequest(
+      (client) => client.get(
+        Uri.parse('$baseUrl/articles?limit=100'),
+        headers: headers,
+      ),
     );
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
+      if (data is Map && data['success'] == false) {
+        throw Exception(data['message'] ?? 'Gagal mengambil artikel');
+      }
       if (data is List) {
         return data;
       }
-      final articles = data['data'] ?? data;
+      final articles = data is Map ? (data['data'] ?? data) : data;
       if (articles is List) return articles;
       if (articles is Map<String, dynamic> && articles['data'] is List) {
         return articles['data'];
       }
+      throw const FormatException('Format daftar artikel tidak dikenal');
     }
-    return [];
+    throw Exception('Gagal mengambil artikel (HTTP ${response.statusCode})');
   }
 
   Future<Map<String, dynamic>> getArticleDetail(int id) async {
     final headers = await _getHeaders();
-    final response = await http.get(
-      Uri.parse('$baseUrl/articles/$id'),
-      headers: headers,
+    final response = await _authRequest(
+      (client) =>
+          client.get(Uri.parse('$baseUrl/articles/$id'), headers: headers),
     );
 
     if (response.statusCode == 200) {
@@ -459,7 +526,7 @@ class ApiService {
     return {};
   }
 
-  Future<List<dynamic>> getKeluhan() async {
+  Future<List<dynamic>> getKeluhan({bool throwOnError = false}) async {
     final headers = await _getHeaders();
     final response = await http.get(
       Uri.parse('$baseUrl/keluhan'),
@@ -473,6 +540,9 @@ class ApiService {
       }
       return data['data'] ?? [];
     }
+    if (throwOnError) {
+      throw Exception('Riwayat keluhan gagal dimuat (${response.statusCode}).');
+    }
     return [];
   }
 
@@ -484,7 +554,12 @@ class ApiService {
     final response = await http.post(
       Uri.parse('$baseUrl/keluhan'),
       headers: headers,
-      body: jsonEncode({'title': title, 'description': description}),
+      body: jsonEncode({
+        'title': title,
+        'description': description,
+        'judul': title,
+        'isi': description,
+      }),
     );
     return jsonDecode(response.body);
   }

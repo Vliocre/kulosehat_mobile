@@ -27,7 +27,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             padding: const EdgeInsets.all(20),
             children: [
               const Text(
-                "KuloSehat",
+                "Helavio",
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,

@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40.6" height="40.6" viewBox="0 0 40.6 40.6" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Union" filter="url(#filter0_d_0_4)">
+<path d="M6.5998 2.30977C10.5952 2.40811 14.5409 3.24245 18.2375 4.77363C22.1805 6.40691 25.7636 8.80069 28.7814 11.8186C31.7993 14.8364 34.1931 18.4195 35.8264 22.3625C37.4596 26.3056 38.3 30.532 38.3 34.8C38.3 36.733 36.733 38.3 34.8 38.3C32.867 38.3 31.3 36.733 31.3 34.8H31.2863C31.2863 31.4532 30.6276 28.1391 29.3469 25.0471C28.066 21.9549 26.1881 19.1452 23.8215 16.7785C21.4548 14.4119 18.6451 12.534 15.5529 11.2531C12.4609 9.97242 9.1468 9.31367 5.8 9.31367V9.3C3.867 9.3 2.3 7.733 2.3 5.8C2.3 3.867 3.867 2.3 5.8 2.3L6.5998 2.30977Z" fill="url(#paint0_linear_0_4)" shape-rendering="crispEdges"/>
+</g>
+<defs>
+<filter id="filter0_d_0_4" x="0" y="0" width="40.6" height="40.6" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="1.15"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0.860577 0 0 0 0 0.659776 0 0 0 1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_4"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_4" result="shape"/>
+</filter>
+<linearGradient id="paint0_linear_0_4" x1="33.3" y1="38.3" x2="2.3" y2="5.3" gradientUnits="userSpaceOnUse">
+<stop stop-color="#035C5A"/>
+<stop offset="1" stop-color="#01FEDB" stop-opacity="0.64"/>
+</linearGradient>
+</defs>
+</svg>

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../models/health_article.dart';
 
 class ArticleDetailScreen extends StatelessWidget {
   ArticleDetailScreen({
@@ -9,7 +10,7 @@ class ArticleDetailScreen extends StatelessWidget {
     required this.category,
     required this.readTime,
     this.content = '',
-    this.author = 'Tim Kulo Sehat',
+    this.author = 'Tim Helavio',
     this.publishedAt = '',
   });
 
@@ -45,20 +46,32 @@ class ArticleDetailScreen extends StatelessWidget {
   Widget _headerImage() {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-      child: Image.network(
-        imageUrl,
-        height: 260,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
-          height: 260,
-          color: const Color(0xFFE8F4ED),
-          child: const Icon(
-            Icons.broken_image,
-            size: 56,
-            color: Color(0xFF8AAA89),
-          ),
-        ),
-      ),
+      child: imageUrl.isEmpty
+          ? Container(
+              height: 260,
+              color: const Color(0xFFE7F4F1),
+              child: const Icon(
+                Icons.article_outlined,
+                size: 56,
+                color: Color(0xFF0F796B),
+              ),
+            )
+          : imageUrl.startsWith('assets/')
+          ? Image.asset(imageUrl, height: 260, fit: BoxFit.cover)
+          : Image.network(
+              imageUrl,
+              height: 260,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                height: 260,
+                color: const Color(0xFFE8F4ED),
+                child: const Icon(
+                  Icons.broken_image,
+                  size: 56,
+                  color: Color(0xFF8AAA89),
+                ),
+              ),
+            ),
     );
   }
 
@@ -132,7 +145,9 @@ class ArticleDetailScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    publishedAt.isNotEmpty ? publishedAt : '01 januari 2026',
+                    publishedAt.isNotEmpty
+                        ? publishedAt
+                        : 'Tanggal tidak tersedia',
                     style: const TextStyle(
                       color: Color(0xFF9DB7AF),
                       fontSize: 11,
@@ -173,13 +188,10 @@ class ArticleDetailScreen extends StatelessWidget {
 
         final articles = (snapshot.data ?? [])
             .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .where((article) {
-              final recommendedTitle = _extractString(
-                article['title'] ?? article['name'],
-              );
-              return recommendedTitle.isNotEmpty && recommendedTitle != title;
-            })
+            .map(
+              (item) => HealthArticle.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .where((article) => article.title != title)
             .take(5)
             .toList();
 
@@ -214,21 +226,10 @@ class ArticleDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _recommendedCard(BuildContext context, Map<String, dynamic> article) {
-    final recommendedTitle = _extractString(
-      article['title'] ?? article['name'] ?? 'Artikel Kesehatan',
-    );
-    final recommendedCategory = _extractString(
-      article['category'] ?? article['type'] ?? 'Umum',
-    );
-    final recommendedImage = _extractImageUrl(
-      article['image_url'] ?? article['image'],
-    );
-    final excerpt = _extractString(
-      article['excerpt'] ??
-          article['summary'] ??
-          'Baca artikel kesehatan lain yang relevan.',
-    );
+  Widget _recommendedCard(BuildContext context, HealthArticle article) {
+    final recommendedTitle = article.title;
+    final recommendedCategory = article.category;
+    final recommendedImage = article.imageUrl;
 
     return InkWell(
       borderRadius: BorderRadius.circular(18),
@@ -238,14 +239,12 @@ class ArticleDetailScreen extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => ArticleDetailScreen(
               title: recommendedTitle,
-              imageUrl: recommendedImage.isNotEmpty
-                  ? recommendedImage
-                  : 'https://images.unsplash.com/photo-1515378791036-0648a3ef77b2',
+              imageUrl: recommendedImage,
               category: recommendedCategory,
-              readTime: _extractString(article['read_time'] ?? '5 Menit'),
-              content: _extractString(article['content'] ?? excerpt),
-              author: _extractString(article['author'] ?? 'Tim Kulo Sehat'),
-              publishedAt: _extractString(article['published_at'] ?? ''),
+              readTime: article.publishedAt,
+              content: article.content,
+              author: article.author,
+              publishedAt: article.publishedAt,
             ),
           ),
         );
@@ -320,36 +319,5 @@ class ArticleDetailScreen extends StatelessWidget {
         size: 30,
       ),
     );
-  }
-
-  String _extractString(dynamic value, [String fallback = '']) {
-    if (value == null) return fallback;
-    if (value is String) return value;
-    if (value is Map) {
-      return _extractString(
-        value['name'] ??
-            value['title'] ??
-            value['label'] ??
-            value['text'] ??
-            value['id'],
-        fallback,
-      );
-    }
-    return value.toString();
-  }
-
-  String _extractImageUrl(dynamic value) {
-    if (value == null) return '';
-    if (value is String) {
-      return (value.startsWith('http://') || value.startsWith('https://'))
-          ? value
-          : '';
-    }
-    if (value is Map) {
-      return _extractImageUrl(
-        value['url'] ?? value['src'] ?? value['image_url'] ?? value['image'],
-      );
-    }
-    return '';
   }
 }

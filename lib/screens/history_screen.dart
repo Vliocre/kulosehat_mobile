@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -39,7 +39,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     setState(() {
       _filtered = _history.where((item) {
         final data = item as Map<String, dynamic>;
-        final title = (data['title'] ?? data['subject'] ?? '')
+        final title = (data['title'] ?? data['judul'] ?? data['subject'] ?? '')
             .toString()
             .toLowerCase();
         final status = (data['status'] ?? '').toString().toLowerCase();
@@ -139,10 +139,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 16),
       itemBuilder: (context, index) {
         final item = _filtered[index] as Map<String, dynamic>;
-        final title = item['title'] ?? item['subject'] ?? 'Keluhan kesehatan';
-        final description = item['description'] ?? item['note'] ?? '-';
+        final title =
+            item['title'] ??
+            item['judul'] ??
+            item['subject'] ??
+            'Keluhan kesehatan';
+        final description =
+            item['description'] ??
+            item['isi'] ??
+            item['pesan'] ??
+            item['note'] ??
+            '-';
         final response =
-            item['response'] ?? item['answer'] ?? 'Belum ada respon.';
+            item['response'] ??
+            item['jawaban'] ??
+            item['answer'] ??
+            'Belum ada respon.';
         final status = item['status'] ?? 'menunggu';
         final createdAt = item['created_at'] ?? item['date'] ?? '';
 

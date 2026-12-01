@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,10 +6,10 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import 'account_info_screen.dart';
 import 'history_screen.dart';
-import 'landing_page.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final bool startEditing;
+  const ProfileScreen({super.key, this.startEditing = false});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -29,6 +29,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _isEditing = widget.startEditing;
     _nameController = TextEditingController();
     _emailController = TextEditingController();
     _phoneController = TextEditingController();
@@ -72,6 +73,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _cancelEditing() {
+    if (widget.startEditing) {
+      Navigator.pop(context);
+      return;
+    }
     final auth = context.read<AuthProvider>();
     _syncControllers(auth);
     setState(() {
@@ -85,6 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       imageQuality: 80,
     );
     if (picked == null) return;
+    if (!mounted) return;
     setState(() {
       _pickedImagePath = picked.path;
     });
@@ -128,6 +134,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profil berhasil diperbarui.')),
       );
+      if (widget.startEditing) {
+        Navigator.pop(context);
+        return;
+      }
       setState(() {
         _isEditing = false;
       });
@@ -202,7 +212,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
-    final name = user?['name'] as String? ?? 'Pengguna KuloSehat';
+    final name = user?['name'] as String? ?? 'Pengguna Helavio';
     final email = user?['email'] as String? ?? 'belum ada email';
     final phone = user?['phone'] as String? ?? '-';
     final age = user?['age']?.toString() ?? '-';
@@ -210,11 +220,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (_isEditing) {
       return Scaffold(
-        backgroundColor: const Color(0xFFF7FBFF),
+        backgroundColor: const Color(0xFFF4FAF8),
         appBar: AppBar(
           elevation: 0,
-          backgroundColor: const Color(0xFFF7FBFF),
-          foregroundColor: const Color(0xFF0D5C9E),
+          backgroundColor: const Color(0xFFF4FAF8),
+          foregroundColor: const Color(0xFF0F796B),
           title: const Text('Edit Profil'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
@@ -237,7 +247,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: const BoxDecoration(
-                            color: Color(0xFF0D5C9E),
+                            color: Color(0xFF0F796B),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
@@ -269,7 +279,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 28),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D5C9E),
+                    backgroundColor: const Color(0xFF0F796B),
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(18),
@@ -422,12 +432,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       borderRadius: BorderRadius.circular(18),
                     ),
                   ),
-                  onPressed: () {
-                    auth.logout();
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const LandingPage()),
-                      (route) => false,
-                    );
+                  onPressed: () async {
+                    final navigator = Navigator.of(context);
+                    final logoutFuture = auth.logout();
+                    navigator.popUntil((route) => route.isFirst);
+                    await logoutFuture;
                   },
                   child: const Text(
                     'Keluar Akun',
