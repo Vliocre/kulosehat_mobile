@@ -8,18 +8,17 @@ import '../widgets/helavio_ui.dart';
 import '../widgets/helavio_feature_icon.dart';
 import '../widgets/helavio_home_skeleton.dart';
 import '../widgets/helavio_customer_service.dart';
+import 'alice_ai_screen.dart';
 import 'article_detail_screen.dart';
 import 'atur_fitur_screen.dart';
-import 'category_screen.dart';
 import 'explore_screen.dart';
 import 'faskes_terdekat_screen.dart';
-import 'keluhan_screen.dart';
 import 'pesan_masuk_screen.dart';
-import 'premium_plans_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? loadArticles;
   final Future<Map<String, dynamic>?> Function()? loadUser;
+  final Future<List<DoctorOption>> Function()? loadDoctors;
   final String? greeting;
   final VoidCallback? onNotifications;
   final int unreadNotifications;
@@ -27,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     super.key,
     this.loadArticles,
     this.loadUser,
+    this.loadDoctors,
     this.greeting,
     this.onNotifications,
     this.unreadNotifications = 0,
@@ -41,17 +41,28 @@ class _HomeScreenState extends State<HomeScreen> {
   final _search = TextEditingController();
   List<HealthArticle> _articles = [];
   List<DoctorOption> _doctors = [];
+  List<String> _favoriteFeatures = List<String>.from(
+    AturFiturScreen.defaultFavorites,
+  );
   Map<String, dynamic>? _user;
   bool _loading = true;
   bool _failed = false;
   bool _userLoading = true;
+  bool _doctorsLoading = false;
   bool _requestActive = false;
   bool get _showSkeleton => _loading && _articles.isEmpty;
 
   @override
   void initState() {
     super.initState();
+    _loadFavorites();
     _load();
+  }
+
+  Future<void> _loadFavorites() async {
+    final loaded = await AturFiturScreen.loadFavorites();
+    if (!mounted) return;
+    setState(() => _favoriteFeatures = loaded);
   }
 
   Future<void> _load() async {
@@ -64,9 +75,10 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
     try {
-      // Account, doctors, and articles resolve independently; neither can hang the other.
+      // Account, favorites, doctors, and articles resolve independently.
+      _loadFavorites();
       _loadAccount();
-      if (widget.loadArticles == null) {
+      if (widget.loadDoctors != null || widget.loadArticles == null) {
         _loadDoctors();
       }
       final articles = await (widget.loadArticles?.call() ?? _api.getArticles())
@@ -115,7 +127,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadDoctors() async {
+    if (mounted) {
+      setState(() => _doctorsLoading = true);
+    }
     try {
+      if (widget.loadDoctors != null) {
+        final parsed = await widget.loadDoctors!().timeout(
+          const Duration(seconds: 6),
+        );
+        if (!mounted) return;
+        setState(() => _doctors = parsed);
+        return;
+      }
       final res = await _api.getDoctors().timeout(const Duration(seconds: 6));
       if (!mounted) return;
       if (res['success'] == true && res['data'] is Map) {
@@ -125,12 +148,18 @@ class _HomeScreenState extends State<HomeScreen> {
             .whereType<Map>()
             .map((d) => DoctorOption.fromJson(Map<String, dynamic>.from(d)))
             .toList();
-        if (parsed.isNotEmpty) {
-          setState(() => _doctors = parsed);
-        }
+        setState(() => _doctors = parsed);
+      } else {
+        setState(() => _doctors = []);
       }
     } catch (_) {
-      // Keep default layout cards when offline or unauthenticated.
+      if (mounted && _doctors.isEmpty) {
+        setState(() => _doctors = []);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _doctorsLoading = false);
+      }
     }
   }
 
@@ -206,27 +235,19 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _quickAction(int index) {
-    if (index == 1) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => const KeluhanScreen()),
-      );
-    } else if (index == 0) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => const CategoryScreen()),
-      );
-    } else if (index == 2) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => const PesanMasukScreen()),
-      );
-    } else if (index == 3) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => const PremiumPlansScreen()),
-      );
+  Future<void> _openAturFitur() async {
+    final updated = await Navigator.push<List<String>>(
+      context,
+      MaterialPageRoute<List<String>>(
+        builder: (_) =>
+            AturFiturScreen(onNotifications: widget.onNotifications),
+      ),
+    );
+    if (!mounted) return;
+    if (updated != null && updated.length == 4) {
+      setState(() => _favoriteFeatures = List<String>.from(updated));
+    } else {
+      await _loadFavorites();
     }
   }
 
@@ -394,7 +415,14 @@ class _HomeScreenState extends State<HomeScreen> {
             : 'Selamat malam,');
     final name = _string(_user?['name'] ?? _user?['fullname'], 'Pengguna');
     // No fabricated token balance while the token API is unavailable.
-    final tokens = _string(_user?['token_balance'], '—');
+    final tokens = _string(_user?['token_balance'], '-');
+    const slotXs = [56.0, 139.0, 222.0, 305.0];
+    final shortcuts = List.generate(4, (i) {
+      final id = i < _favoriteFeatures.length
+          ? _favoriteFeatures[i]
+          : AturFiturScreen.defaultFavorites[i];
+      return (i, slotXs[i], AturFiturScreen.byId(id));
+    });
     return Stack(
       clipBehavior: Clip.hardEdge,
       children: [
@@ -545,12 +573,7 @@ class _HomeScreenState extends State<HomeScreen> {
           39,
           () => showHelavioUnavailable(context, 'Informasi rekening'),
         ),
-        for (final item in [
-          (0, 56.0, 'Panduan'),
-          (1, 139.0, 'Keluhan'),
-          (2, 222.0, 'Pesan'),
-          (3, 305.0, 'Langganan'),
-        ]) ...[
+        for (final item in shortcuts) ...[
           helavioAt(
             item.$2,
             195,
@@ -559,16 +582,42 @@ class _HomeScreenState extends State<HomeScreen> {
             HelavioFeatureIcon(
               key: ValueKey('helavio-feature-icon-${item.$1}'),
               index: item.$1,
+              featureId: item.$3.id,
             ),
           ),
           helavioAt(
-            item.$2 - 12,
-            243,
-            64,
-            13,
-            Center(child: helavioText(item.$3, 9)),
+            item.$2 - 18,
+            239,
+            76,
+            26,
+            Center(
+              child: Text(
+                item.$3.label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 8.8,
+                  height: 1.15,
+                  color: Colors.black,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
           ),
-          _tap(item.$3, item.$2 - 12, 190, 64, 72, () => _quickAction(item.$1)),
+          _tap(
+            item.$3.label,
+            item.$2 - 16,
+            190,
+            72,
+            76,
+            () => AturFiturScreen.openFeature(
+              context,
+              item.$3.id,
+              onNotifications: widget.onNotifications,
+            ),
+          ),
         ],
         _box(40, 290, 4, 10, helavioTeal, 6),
         _box(40, 302, 4, 4, const Color(0x820F796B), 6),
@@ -694,13 +743,7 @@ class _HomeScreenState extends State<HomeScreen> {
           335,
           101,
           38,
-          () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  AturFiturScreen(onNotifications: widget.onNotifications),
-            ),
-          ),
+          _openAturFitur,
         ),
       ],
     );
@@ -802,30 +845,35 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       _asset('line10', 26, 444, 349.001, 1),
       _text('Konsultasi Dokter', 26, 463, 240, 18, 13, weight: FontWeight.w700),
-      helavioAt(
-        27,
-        498,
-        348,
-        184,
-        SingleChildScrollView(
-          key: const ValueKey('helavio-doctor-carousel'),
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: Row(
-            children: [
-              for (var i = 0; i < (_doctors.isNotEmpty ? _doctors.length : 4); i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: _doctor(i),
-                ),
-            ],
+      if (_doctorsLoading && _doctors.isEmpty)
+        helavioAt(26, 496, 349, 178, _buildDoctorsLoadingCard())
+      else if (_doctors.isNotEmpty)
+        helavioAt(
+          27,
+          498,
+          348,
+          184,
+          SingleChildScrollView(
+            key: const ValueKey('helavio-doctor-carousel'),
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            child: Row(
+              children: [
+                for (var i = 0; i < _doctors.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: _doctor(_doctors[i]),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ),
+        )
+      else
+        helavioAt(26, 496, 349, 178, _buildEmptyDoctorsCard()),
       _text(
         _doctors.isNotEmpty
-            ? 'Dokter terverifikasi • sinkron dengan website Helavio'
-            : 'Masuk untuk memuat dokter terverifikasi Helavio',
+            ? 'Dokter terverifikasi · sinkron dengan website Helavio'
+            : 'Status dokter disinkronkan otomatis dari server Helavio',
         26,
         695,
         349,
@@ -869,16 +917,199 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget _doctor(int index) {
-    final DoctorOption? realDoctor =
-        index < _doctors.length ? _doctors[index] : null;
-    final name =
-        realDoctor?.name ??
-        ['dr. Ironi', 'dr. Dokter', 'dr. Rusdi', 'dr. Rusdi'][index % 4];
-    final specialty = realDoctor?.specialty ?? 'Dokter umum';
-    final badge = realDoctor != null ? 'Terverifikasi' : 'Contoh profil';
+  Widget _buildDoctorsLoadingCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFDCEBE8)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: helavioTeal,
+            ),
+          ),
+          SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'Memuat dokter terverifikasi...',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF3E5B56),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyDoctorsCard() {
+    return Container(
+      key: const ValueKey('helavio-doctors-empty'),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFDCEBE8)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE7F5F2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.medical_services_outlined,
+                  color: helavioTeal,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Belum ada dokter terverifikasi',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF10312C),
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Daftar dokter akan tampil otomatis setelah akun dokter terdaftar dan disetujui admin Helavio.',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 10.5,
+                        height: 1.35,
+                        color: Color(0xFF5F7571),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AliceAiScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 14),
+                    label: const Text(
+                      'Tanya Alice AI',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: helavioTeal,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PesanMasukScreen(),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 14,
+                    ),
+                    label: const Text(
+                      'Pesan Masuk',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: helavioTeal,
+                      side: const BorderSide(color: Color(0xFFBBDAD5)),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _doctor(DoctorOption doc) {
+    final name = doc.name;
+    final specialty = doc.specialty.isNotEmpty ? doc.specialty : 'Dokter Umum';
     return SizedBox(
-      width: 134,
+      width: 146,
       height: 184,
       child: Stack(
         children: [
@@ -886,114 +1117,131 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE0EEEC)),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x40000000),
-                    blurRadius: 10.4,
-                    spreadRadius: 2,
+                    color: Color(0x1F000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
                   ),
                 ],
               ),
             ),
           ),
           helavioAt(
-            5,
+            6,
             7,
-            124,
-            97,
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Image.asset(
-                helavioAsset(
-                  [
-                    'rectangle91',
-                    'rectangle92',
-                    'rectangle93',
-                    'rectangle93',
-                  ][index % 4],
-                  'png',
+            134,
+            92,
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFFE7F6F3), Color(0xFFCDE9E3)],
                 ),
-                fit: BoxFit.cover,
+              ),
+              child: Center(
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: const BoxDecoration(
+                    color: helavioTeal,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    doc.initials,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-          _text(name, 8, 110, 80, 12, 10, weight: FontWeight.w700),
+          _text(name, 8, 106, 130, 14, 10.5, weight: FontWeight.w700),
           _text(
             specialty,
             8,
-            123,
-            100,
+            122,
+            130,
+            11,
             8,
-            5,
-            color: const Color(0xFF848484),
+            color: const Color(0xFF6B7E7A),
           ),
-          _text(badge, 87, 113, 42, 8, 5),
-          _asset('ellipse41', 8, 154, 21, 21),
-          _asset('ellipse41', 35, 154, 21, 21),
-          _asset('ant_design_star_filled', 10, 156, 17, 17),
-          _asset('mdi_book_edit', 38, 157, 15, 15),
-          _box(
-            70,
-            154,
-            57,
-            21,
-            const Color(0x57178072),
-            45,
-            border: Border.all(color: helavioTeal),
-          ),
-          _asset('bi_chat_dots_fill', 77, 159, 10, 10),
-          _text(
-            'Chat',
-            95,
-            159,
-            28,
-            12,
-            9,
-            color: const Color(0xFF0F6055),
-            weight: FontWeight.w700,
-          ),
-          _tap(
-            'Profil $name',
-            0,
-            0,
-            134,
-            146,
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    PesanMasukScreen(preselectedDoctorId: realDoctor?.id),
+          helavioAt(
+            8,
+            136,
+            74,
+            15,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE6F5F2),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Text(
+                'Terverifikasi',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 7.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F6055),
+                ),
               ),
             ),
           ),
-          _tap(
-            'Ulasan $name',
-            0,
-            148,
-            32,
-            36,
-            () => showHelavioUnavailable(context, 'Ulasan dokter'),
+          _box(
+            8,
+            155,
+            130,
+            22,
+            const Color(0x22178072),
+            45,
+            border: Border.all(color: helavioTeal),
           ),
-          _tap(
-            'Janji $name',
-            32,
-            148,
-            32,
-            36,
-            () => showHelavioUnavailable(context, 'Janji konsultasi'),
+          helavioAt(
+            8,
+            155,
+            130,
+            22,
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 11,
+                  color: Color(0xFF0F6055),
+                ),
+                SizedBox(width: 5),
+                Text(
+                  'Chat Dokter',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F6055),
+                  ),
+                ),
+              ],
+            ),
           ),
           _tap(
             'Chat $name',
-            67,
-            148,
-            67,
-            36,
+            0,
+            0,
+            146,
+            184,
             () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    PesanMasukScreen(preselectedDoctorId: realDoctor?.id),
+                builder: (_) => PesanMasukScreen(preselectedDoctorId: doc.id),
               ),
             ),
           ),

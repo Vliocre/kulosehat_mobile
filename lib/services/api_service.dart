@@ -14,11 +14,12 @@ class ApiService {
 
   // Close the transport on timeout as well: a late response must not save a session.
   Future<http.Response> _authRequest(
-    Future<http.Response> Function(http.Client) send,
-  ) async {
+    Future<http.Response> Function(http.Client) send, {
+    Duration? timeout,
+  }) async {
     final client = _client ?? http.Client();
     try {
-      return await send(client).timeout(requestTimeout);
+      return await send(client).timeout(timeout ?? requestTimeout);
     } finally {
       if (_client == null) client.close();
     }
@@ -771,6 +772,7 @@ class ApiService {
     Map<String, String> fields = const {},
     String? fileField,
     String? filePath,
+    Duration? timeout,
   }) async {
     final headers = await _getHeaders();
     headers.remove('Content-Type');
@@ -783,7 +785,7 @@ class ApiService {
     final response = await _authRequest((client) async {
       final streamed = await client.send(request);
       return http.Response.fromStream(streamed);
-    });
+    }, timeout: timeout);
     final data = _decodeMapResponse(response);
     if (response.statusCode == 200 || response.statusCode == 201) {
       data['success'] ??= true;
@@ -973,6 +975,7 @@ class ApiService {
         fields: {if (trimmed.isNotEmpty) 'content': trimmed},
         fileField: 'image',
         filePath: imagePath,
+        timeout: const Duration(seconds: 55),
       );
     }
 
@@ -983,6 +986,7 @@ class ApiService {
         headers: headers,
         body: jsonEncode({'content': trimmed}),
       ),
+      timeout: const Duration(seconds: 35),
     );
     final data = _decodeMapResponse(response);
     if (response.statusCode == 200 || response.statusCode == 201) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/helavio_theme.dart';
 import '../widgets/helavio_customer_service.dart';
+import '../widgets/helavio_feature_icon.dart';
 import 'alice_ai_screen.dart';
 import 'bmi_calculator_screen.dart';
 import 'category_screen.dart';
@@ -140,62 +141,22 @@ class AturFiturScreen extends StatefulWidget {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(prefsKey);
-      if (saved != null && saved.length == 4) return saved;
+      if (saved != null && saved.length == 4) {
+        final validIds = allFeatures.map((e) => e.id).toSet();
+        if (saved.every(validIds.contains)) {
+          return List<String>.from(saved);
+        }
+      }
     } catch (_) {}
     return List<String>.from(defaultFavorites);
   }
 
-  @override
-  State<AturFiturScreen> createState() => _AturFiturScreenState();
-}
-
-class _AturFiturScreenState extends State<AturFiturScreen> {
-  List<String> _favorites = List<String>.from(AturFiturScreen.defaultFavorites);
-  bool _editMode = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final loaded = await AturFiturScreen.loadFavorites();
-    if (!mounted) return;
-    setState(() => _favorites = loaded);
-  }
-
-  Future<void> _save() async {
-    if (_favorites.length != 4) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pilih tepat 4 fitur favorit.')),
-      );
-      return;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(AturFiturScreen.prefsKey, _favorites);
-    if (!mounted) return;
-    setState(() => _editMode = false);
-    Navigator.of(context).pop(_favorites);
-  }
-
-  void _toggleFeature(String id) {
-    setState(() {
-      if (_favorites.contains(id)) {
-        _favorites.remove(id);
-      } else if (_favorites.length < 4) {
-        _favorites.add(id);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Maksimal 4 fitur favorit. Hapus satu terlebih dulu.'),
-          ),
-        );
-      }
-    });
-  }
-
-  void _openFeature(String id) {
+  static void openFeature(
+    BuildContext context,
+    String id, {
+    VoidCallback? onNotifications,
+    bool popBeforeNotifications = false,
+  }) {
     switch (id) {
       case 'alice':
         Navigator.push(
@@ -244,9 +205,11 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
           MaterialPageRoute<void>(builder: (_) => const PremiumPlansScreen()),
         );
       case 'notifikasi':
-        if (widget.onNotifications != null) {
-          Navigator.pop(context);
-          widget.onNotifications!();
+        if (onNotifications != null) {
+          if (popBeforeNotifications && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
+          onNotifications();
         }
       case 'bantuan':
         showHelavioCustomerService(context);
@@ -254,51 +217,184 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
   }
 
   @override
+  State<AturFiturScreen> createState() => _AturFiturScreenState();
+}
+
+class _AturFiturScreenState extends State<AturFiturScreen> {
+  List<String> _favorites = List<String>.from(AturFiturScreen.defaultFavorites);
+  bool _editMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final loaded = await AturFiturScreen.loadFavorites();
+    if (!mounted) return;
+    setState(() => _favorites = loaded);
+  }
+
+  Future<void> _save() async {
+    if (_favorites.length != 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih tepat 4 fitur favorit.')),
+      );
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(AturFiturScreen.prefsKey, _favorites);
+    if (!mounted) return;
+    setState(() => _editMode = false);
+    Navigator.of(context).pop(List<String>.from(_favorites));
+  }
+
+  void _toggleFeature(String id) {
+    setState(() {
+      if (_favorites.contains(id)) {
+        _favorites.remove(id);
+      } else if (_favorites.length < 4) {
+        _favorites.add(id);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Maksimal 4 fitur favorit. Hapus satu terlebih dulu.',
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  void _showInfoDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pintasan Beranda'),
+        content: const Text(
+          'Ketuk tombol Atur untuk memilih 4 fitur favorit yang akan langsung tampil pada kartu pintasan di Beranda.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: FilledButton.styleFrom(
+              backgroundColor: HelavioColors.tealDark,
+            ),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: HelavioColors.canvas,
-      appBar: AppBar(
-        backgroundColor: HelavioColors.tealDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            _editMode ? Icons.close_rounded : Icons.arrow_back_ios_new_rounded,
-            size: 19,
-          ),
-          onPressed: () {
-            if (_editMode) {
-              setState(() => _editMode = false);
-              _load();
-            } else {
-              Navigator.of(context).pop();
-            }
-          },
-        ),
-        title: Text(
-          _editMode ? 'Ubah Fitur Favorit' : 'Atur Fitur',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          if (_editMode)
-            TextButton(
-              onPressed: () => setState(
-                () => _favorites = List<String>.from(
-                  AturFiturScreen.defaultFavorites,
-                ),
-              ),
-              child: const Text(
-                'Reset',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: HelavioColors.headerGradient,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                child: Row(
+                  children: [
+                    Material(
+                      color: const Color(0xFF09544A),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          if (_editMode) {
+                            setState(() => _editMode = false);
+                            _load();
+                          } else {
+                            Navigator.of(context).pop(
+                              List<String>.from(_favorites),
+                            );
+                          }
+                        },
+                        child: SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(
+                            _editMode
+                                ? Icons.close_rounded
+                                : Icons.arrow_back_ios_new_rounded,
+                            color: Colors.white,
+                            size: _editMode ? 19 : 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _editMode ? 'Ubah Fitur Favorit' : 'Atur Fitur',
+                        style: const TextStyle(
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (_editMode)
+                      Material(
+                        color: const Color(0xFF09544A),
+                        borderRadius: BorderRadius.circular(999),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(
+                            () => _favorites = List<String>.from(
+                              AturFiturScreen.defaultFavorites,
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            child: Text(
+                              'Reset',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Material(
+                        color: const Color(0xFF09544A),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: _showInfoDialog,
+                          child: const SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Icon(
+                              Icons.info_outline_rounded,
+                              color: Colors.white,
+                              size: 19,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-        ],
-      ),
-      body: Column(
-        children: [
+          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
@@ -309,7 +405,7 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                       child: Text(
                         'Fitur Favorit',
                         style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: HelavioColors.ink,
                         ),
@@ -318,8 +414,8 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                     if (_editMode)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                          horizontal: 11,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           color: HelavioColors.softTint,
@@ -335,43 +431,79 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                         ),
                       )
                     else
-                      TextButton.icon(
-                        onPressed: () => setState(() => _editMode = true),
-                        icon: const Icon(Icons.edit_outlined, size: 15),
-                        label: const Text('Atur'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: HelavioColors.tealDark,
+                      Material(
+                        color: const Color(0xFFE5F3F1),
+                        borderRadius: BorderRadius.circular(999),
+                        child: InkWell(
+                          key: const ValueKey('atur-fitur-edit-button'),
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(() => _editMode = true),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 14,
+                                  color: HelavioColors.tealDark,
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Atur',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: HelavioColors.tealDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: HelavioColors.border),
                     boxShadow: HelavioColors.cardShadow,
                   ),
                   child: GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _favorites.length,
+                    itemCount: _editMode ? 4 : _favorites.length,
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 4,
                           mainAxisSpacing: 8,
                           crossAxisSpacing: 8,
-                          childAspectRatio: 0.85,
+                          childAspectRatio: 0.78,
                         ),
                     itemBuilder: (context, i) {
+                      if (i >= _favorites.length) {
+                        return const _EmptySlotTile();
+                      }
                       final item = AturFiturScreen.byId(_favorites[i]);
                       return _FeatureTile(
+                        key: ValueKey('fav-feature-${item.id}'),
                         item: item,
                         badge: _editMode ? _TileBadge.remove : _TileBadge.none,
                         onTap: () => _editMode
                             ? _toggleFeature(item.id)
-                            : _openFeature(item.id),
+                            : AturFiturScreen.openFeature(
+                                context,
+                                item.id,
+                                onNotifications: widget.onNotifications,
+                                popBeforeNotifications: true,
+                              ),
                       );
                     },
                   ),
@@ -383,7 +515,7 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                       child: Text(
                         _editMode ? 'Semua Fitur' : 'Fitur Utama',
                         style: const TextStyle(
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: HelavioColors.ink,
                         ),
@@ -398,12 +530,13 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: HelavioColors.border),
                     boxShadow: HelavioColors.cardShadow,
                   ),
                   child: GridView.builder(
@@ -415,19 +548,25 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                           crossAxisCount: 4,
                           mainAxisSpacing: 14,
                           crossAxisSpacing: 8,
-                          childAspectRatio: 0.78,
+                          childAspectRatio: 0.76,
                         ),
                     itemBuilder: (context, i) {
                       final item = AturFiturScreen.allFeatures[i];
                       final isFav = _favorites.contains(item.id);
                       return _FeatureTile(
+                        key: ValueKey('all-feature-${item.id}'),
                         item: item,
                         badge: !_editMode
                             ? _TileBadge.none
                             : (isFav ? _TileBadge.checked : _TileBadge.add),
                         onTap: () => _editMode
                             ? _toggleFeature(item.id)
-                            : _openFeature(item.id),
+                            : AturFiturScreen.openFeature(
+                                context,
+                                item.id,
+                                onNotifications: widget.onNotifications,
+                                popBeforeNotifications: true,
+                              ),
                       );
                     },
                   ),
@@ -468,9 +607,12 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
                   width: double.infinity,
                   height: 48,
                   child: FilledButton(
-                    onPressed: _save,
+                    key: const ValueKey('atur-fitur-save-button'),
+                    onPressed: _favorites.length == 4 ? _save : null,
                     style: FilledButton.styleFrom(
                       backgroundColor: HelavioColors.tealDark,
+                      disabledBackgroundColor: HelavioColors.tealDark
+                          .withValues(alpha: 0.35),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -494,8 +636,48 @@ class _AturFiturScreenState extends State<AturFiturScreen> {
 
 enum _TileBadge { none, remove, add, checked }
 
+class _EmptySlotTile extends StatelessWidget {
+  const _EmptySlotTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3F8F7),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: const Color(0xFFC5DDD9),
+              width: 1.2,
+            ),
+          ),
+          child: const Icon(
+            Icons.add_rounded,
+            color: Color(0xFF91B7B1),
+            size: 20,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Kosong',
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: HelavioColors.subtle,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _FeatureTile extends StatelessWidget {
   const _FeatureTile({
+    super.key,
     required this.item,
     required this.badge,
     required this.onTap,
@@ -516,22 +698,18 @@ class _FeatureTile extends StatelessWidget {
           Stack(
             clipBehavior: Clip.none,
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: item.tint,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(item.icon, color: item.iconColor, size: 22),
+              HelavioFigmaFeatureIcon(
+                featureId: item.id,
+                size: 52,
+                borderRadius: 15,
               ),
               if (badge != _TileBadge.none)
                 Positioned(
                   right: -4,
                   top: -4,
                   child: Container(
-                    width: 18,
-                    height: 18,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
                       color: switch (badge) {
                         _TileBadge.remove => HelavioColors.danger,
@@ -540,9 +718,12 @@ class _FeatureTile extends StatelessWidget {
                         _TileBadge.none => Colors.transparent,
                       },
                       shape: BoxShape.circle,
-                      border: badge == _TileBadge.add
-                          ? Border.all(color: HelavioColors.tealDark)
-                          : null,
+                      border: Border.all(
+                        color: badge == _TileBadge.add
+                            ? HelavioColors.tealDark
+                            : Colors.white,
+                        width: 1.5,
+                      ),
                     ),
                     child: Icon(
                       switch (badge) {
@@ -570,7 +751,7 @@ class _FeatureTile extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: HelavioColors.ink,
-              height: 1.2,
+              height: 1.18,
             ),
           ),
         ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,6 +69,8 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
   String? _pendingImageName;
   bool _initialLoading = true;
   bool _thinking = false;
+  bool _thinkingWithPhoto = false;
+  _AliceMessage? _pendingOutgoingMessage;
   bool _hasError = false;
   String? _errorText;
   String? _lastUserPrompt;
@@ -243,6 +246,13 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
       _pendingImagePath = null;
       _pendingImageName = null;
       _thinking = true;
+      _thinkingWithPhoto = photoPath != null && photoPath.isNotEmpty;
+      _pendingOutgoingMessage = _AliceMessage(
+        isUser: true,
+        text: text,
+        localImagePath: photoPath,
+        imageLabel: photoName,
+      );
       _hasError = false;
       _errorText = null;
       _lastUserPrompt = text;
@@ -273,6 +283,7 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
         setState(() {
           _aiAvailable = aiAvailable;
           if (notice.isNotEmpty) _serverNotice = notice;
+          _pendingOutgoingMessage = null;
           _messages.add(
             _AliceMessage(
               isUser: true,
@@ -294,11 +305,14 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
             );
           }
           _thinking = false;
+          _thinkingWithPhoto = false;
         });
         _scrollToBottom();
       } else {
         setState(() {
           _thinking = false;
+          _thinkingWithPhoto = false;
+          _pendingOutgoingMessage = null;
           _hasError = true;
           _errorText = (res['message'] ?? 'Pesan gagal dikirim ke server.')
               .toString();
@@ -308,6 +322,8 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
       if (!mounted) return;
       setState(() {
         _thinking = false;
+        _thinkingWithPhoto = false;
+        _pendingOutgoingMessage = null;
         _hasError = true;
         _errorText =
             'Tidak dapat terhubung ke server Helavio. Periksa koneksi internet kamu.';
@@ -360,6 +376,8 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
         setState(() {
           _messages.clear();
           _thinking = false;
+          _thinkingWithPhoto = false;
+          _pendingOutgoingMessage = null;
           _hasError = false;
           _errorText = null;
           _pendingImagePath = null;
@@ -391,30 +409,32 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
           Container(
             decoration: const BoxDecoration(
               gradient: HelavioColors.headerGradient,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
             ),
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 12, 14),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                 child: Row(
                   children: [
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(
+                    _AliceHeaderCircleButton(
+                      tooltip: 'Kembali',
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const Icon(
                         Icons.arrow_back_ios_new_rounded,
                         color: Colors.white,
-                        size: 19,
+                        size: 16,
                       ),
                     ),
+                    const SizedBox(width: 10),
                     Container(
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
+                        color: const Color(0xFF09544A),
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.35),
+                          color: Colors.white.withValues(alpha: 0.25),
                         ),
                       ),
                       padding: const EdgeInsets.all(7),
@@ -440,9 +460,11 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                             ),
                           ),
                           Text(
-                            _aiAvailable
-                                ? 'Asisten Kesehatan · Aktif'
-                                : 'Asisten Kesehatan · Sinkron Web',
+                            _thinking
+                                ? 'Sedang berpikir...'
+                                : (_aiAvailable
+                                      ? 'Asisten Kesehatan · Aktif'
+                                      : 'Asisten Kesehatan · Sinkron Web'),
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: Color(0xFFD5F2EC),
@@ -451,24 +473,27 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                         ],
                       ),
                     ),
-                    IconButton(
+                    _AliceHeaderCircleButton(
                       tooltip: 'Percakapan baru',
-                      onPressed: _resetChat,
-                      icon: const Icon(
-                        Icons.add_circle_outline_rounded,
+                      onTap: _resetChat,
+                      child: const Icon(
+                        Icons.add_rounded,
                         color: Colors.white,
+                        size: 20,
                       ),
                     ),
-                    IconButton(
+                    const SizedBox(width: 8),
+                    _AliceHeaderCircleButton(
                       tooltip: 'Keluhan Dokter',
-                      onPressed: () => Navigator.of(context).push(
+                      onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const KeluhanScreen(),
                         ),
                       ),
-                      icon: const Icon(
+                      child: const Icon(
                         Icons.history_rounded,
                         color: Colors.white,
+                        size: 19,
                       ),
                     ),
                   ],
@@ -509,7 +534,12 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                       color: HelavioColors.tealDark,
                     ),
                   )
-                : (_messages.isEmpty ? _buildWelcome() : _buildChatList()),
+                : (_messages.isEmpty &&
+                          _pendingOutgoingMessage == null &&
+                          !_thinking &&
+                          !_hasError
+                      ? _buildWelcome()
+                      : _buildChatList()),
           ),
           _buildComposer(),
         ],
@@ -691,7 +721,11 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
             if (msg.isUser) _buildUserBubble(msg) else _buildAliceCard(msg),
             const SizedBox(height: 12),
           ],
-          if (_thinking) _buildThinkingCard(),
+          if (_pendingOutgoingMessage != null) ...[
+            _buildUserBubble(_pendingOutgoingMessage!),
+            const SizedBox(height: 12),
+          ],
+          if (_thinking) _AliceThinkingCard(hasPhoto: _thinkingWithPhoto),
           if (_hasError) _buildErrorCard(),
         ],
       ),
@@ -736,7 +770,17 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                   const SizedBox(height: 8),
                 ],
               ] else if (msg.localImagePath != null) ...[
-                _fallbackThumb(msg.localImagePath, msg.imageLabel),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.file(
+                    File(msg.localImagePath!),
+                    width: double.infinity,
+                    height: 140,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        _fallbackThumb(msg.localImagePath, msg.imageLabel),
+                  ),
+                ),
                 const SizedBox(height: 8),
               ],
               if (msg.text.isNotEmpty)
@@ -893,49 +937,6 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
     );
   }
 
-  Widget _buildThinkingCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: HelavioColors.border),
-      ),
-      child: const Row(
-        children: [
-          SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: HelavioColors.tealDark,
-            ),
-          ),
-          SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Mengirim ke server Helavio...',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: HelavioColors.ink,
-                  ),
-                ),
-                Text(
-                  'Menyimpan pesan dan lampiran ke akun Anda',
-                  style: TextStyle(fontSize: 11.5, color: HelavioColors.muted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildErrorCard() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1004,134 +1005,410 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
   }
 
   Widget _buildComposer() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: HelavioColors.dockShadow,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_pendingImageName != null) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: HelavioColors.softTint,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.image_outlined,
-                      size: 16,
-                      color: HelavioColors.tealDark,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        _pendingImageName!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: HelavioColors.ink,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: HelavioColors.border),
+            boxShadow: HelavioColors.cardShadow,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_pendingImageName != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: HelavioColors.softTint,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_pendingImagePath != null)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.file(
+                            File(_pendingImagePath!),
+                            width: 24,
+                            height: 24,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.image_outlined,
+                              size: 16,
+                              color: HelavioColors.tealDark,
+                            ),
+                          ),
+                        )
+                      else
+                        const Icon(
+                          Icons.image_outlined,
+                          size: 16,
+                          color: HelavioColors.tealDark,
+                        ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _pendingImageName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: HelavioColors.ink,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    GestureDetector(
-                      onTap: () => setState(() {
-                        _pendingImagePath = null;
-                        _pendingImageName = null;
-                      }),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: HelavioColors.muted,
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _pendingImagePath = null;
+                          _pendingImageName = null;
+                        }),
+                        child: const Icon(
+                          Icons.close_rounded,
+                          size: 16,
+                          color: HelavioColors.muted,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                ),
+              ],
+              TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 3,
+                enabled: !_thinking,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendMessage(),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: HelavioColors.ink,
+                  height: 1.35,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: _thinking
+                      ? 'Alice sedang berpikir...'
+                      : 'Tulis keluhan atau pertanyaan...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13.5,
+                    color: HelavioColors.subtle,
+                  ),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
                 ),
               ),
+              Row(
+                children: [
+                  _ComposerMediaButton(
+                    tooltip: 'Kamera',
+                    icon: Icons.camera_alt_outlined,
+                    onTap: _thinking
+                        ? null
+                        : () => _pickPhoto(ImageSource.camera),
+                  ),
+                  const SizedBox(width: 8),
+                  _ComposerMediaButton(
+                    tooltip: 'Galeri',
+                    icon: Icons.photo_outlined,
+                    onTap: _thinking
+                        ? null
+                        : () => _pickPhoto(ImageSource.gallery),
+                  ),
+                  const Spacer(),
+                  SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: FilledButton(
+                      key: const ValueKey('alice-send-button'),
+                      onPressed: _thinking ? null : () => _sendMessage(),
+                      style: FilledButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: HelavioColors.tealDark,
+                        disabledBackgroundColor:
+                            HelavioColors.tealDark.withValues(alpha: 0.45),
+                        shape: const CircleBorder(),
+                      ),
+                      child: _thinking
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.arrow_upward_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                    ),
+                  ),
+                ],
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AliceHeaderCircleButton extends StatelessWidget {
+  const _AliceHeaderCircleButton({
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String tooltip;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0xFF09544A),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 36, height: 36, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerMediaButton extends StatelessWidget {
+  const _ComposerMediaButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0xFFEEF5F3),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 36,
+            child: Icon(
+              icon,
+              size: 19,
+              color: onTap == null
+                  ? HelavioColors.subtle
+                  : HelavioColors.tealDark,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AliceThinkingCard extends StatefulWidget {
+  const _AliceThinkingCard({required this.hasPhoto});
+
+  final bool hasPhoto;
+
+  @override
+  State<_AliceThinkingCard> createState() => _AliceThinkingCardState();
+}
+
+class _AliceThinkingCardState extends State<_AliceThinkingCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1350),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        final shimmerColor = Color.lerp(
+          const Color(0xFFEAF3F1),
+          const Color(0xFFD2E7E3),
+          0.5 + 0.5 * math.sin(t * 2 * math.pi),
+        )!;
+        final shimmerColorAlt = Color.lerp(
+          const Color(0xFFEAF3F1),
+          const Color(0xFFD2E7E3),
+          0.5 + 0.5 * math.sin((t + 0.35) * 2 * math.pi),
+        )!;
+
+        return Column(
+          key: const ValueKey('alice-thinking-card'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                IconButton(
-                  tooltip: 'Kamera',
-                  onPressed: () => _pickPhoto(ImageSource.camera),
-                  icon: const Icon(
-                    Icons.camera_alt_outlined,
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
                     color: HelavioColors.tealDark,
+                    shape: BoxShape.circle,
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Galeri',
-                  onPressed: () => _pickPhoto(ImageSource.gallery),
-                  icon: const Icon(
-                    Icons.photo_outlined,
-                    color: HelavioColors.tealDark,
-                  ),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _sendMessage(),
-                    decoration: InputDecoration(
-                      hintText: _thinking
-                          ? 'Menyimpan pesan...'
-                          : 'Tulis keluhan atau pertanyaan...',
-                      hintStyle: const TextStyle(
-                        fontSize: 13,
-                        color: HelavioColors.subtle,
-                      ),
-                      filled: true,
-                      fillColor: HelavioColors.canvas,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
-                      ),
+                  padding: const EdgeInsets.all(4),
+                  child: SvgPicture.asset(
+                    helavioAsset('mdi_face_woman'),
+                    colorFilter: const ColorFilter.mode(
+                      Colors.white,
+                      BlendMode.srcIn,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: FilledButton(
-                    key: const ValueKey('alice-send-button'),
-                    onPressed: _thinking ? null : () => _sendMessage(),
-                    style: FilledButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      backgroundColor: HelavioColors.tealDark,
-                      shape: const CircleBorder(),
-                    ),
-                    child: const Icon(
-                      Icons.arrow_upward_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
+                const SizedBox(width: 7),
+                const Text(
+                  'Alice',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: HelavioColors.ink,
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: HelavioColors.border),
+                boxShadow: HelavioColors.cardShadow,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF5F3),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(3, (index) {
+                            final phase = (t * 2 * math.pi) - (index * 0.85);
+                            final wave = math.max(0.0, math.sin(phase));
+                            return Transform.translate(
+                              offset: Offset(0, -3.5 * wave),
+                              child: Container(
+                                width: 6.5,
+                                height: 6.5,
+                                margin: const EdgeInsets.only(right: 4),
+                                decoration: BoxDecoration(
+                                  color: HelavioColors.tealDark.withValues(
+                                    alpha: 0.45 + 0.55 * wave,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Alice sedang berpikir...',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: HelavioColors.tealDark,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                widget.hasPhoto
+                                    ? 'Menganalisis foto dan menyusun panduan awal'
+                                    : 'Menyusun panduan kesehatan untuk kamu',
+                                style: const TextStyle(
+                                  fontSize: 11.2,
+                                  color: HelavioColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _skeletonBar(shimmerColor, 1.0),
+                  const SizedBox(height: 8),
+                  _skeletonBar(shimmerColorAlt, 0.84),
+                  const SizedBox(height: 8),
+                  _skeletonBar(shimmerColor, 0.58),
+                ],
+              ),
+            ),
           ],
+        );
+      },
+    );
+  }
+
+  Widget _skeletonBar(Color color, double widthFactor) {
+    return FractionallySizedBox(
+      widthFactor: widthFactor,
+      child: Container(
+        height: 10,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(6),
         ),
       ),
     );

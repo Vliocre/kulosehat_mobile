@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:kulosehat/providers/auth_provider.dart';
 import 'package:kulosehat/screens/account_screen.dart';
 import 'package:kulosehat/screens/alice_ai_screen.dart';
+import 'package:kulosehat/screens/atur_fitur_screen.dart';
 import 'package:kulosehat/screens/bmi_calculator_screen.dart';
 import 'package:kulosehat/screens/faskes_terdekat_screen.dart';
+import 'package:kulosehat/screens/home_screen.dart';
 import 'package:kulosehat/screens/login_screen.dart';
 import 'package:kulosehat/screens/pesan_masuk_screen.dart';
 import 'package:kulosehat/screens/premium_plans_screen.dart';
@@ -25,6 +28,7 @@ class _FakeLiveApi extends ApiService {
   bool failFirstCaptchaConfig = false;
   String? lastSentDoctorMessage;
   String? lastSentAiPrompt;
+  Completer<void>? aiReplyGate;
   final List<Map<String, dynamic>> _aiMessages = [];
   final List<Map<String, dynamic>> _doctorMessages = [
     {
@@ -275,6 +279,9 @@ class _FakeLiveApi extends ApiService {
     String? imagePath,
   }) async {
     lastSentAiPrompt = content;
+    if (aiReplyGate != null) {
+      await aiReplyGate!.future;
+    }
     final msg = {
       'id': _aiMessages.length + 1,
       'role': 'user',
@@ -283,6 +290,24 @@ class _FakeLiveApi extends ApiService {
       'created_at': '2026-12-01T09:15:00Z',
     };
     _aiMessages.add(msg);
+    if (aiReplyGate != null) {
+      final reply = {
+        'id': _aiMessages.length + 1,
+        'role': 'assistant',
+        'content': 'Ini tampak seperti ruam kulit ringan, jaga tetap bersih dan kering.',
+        'images': <String>[],
+        'created_at': '2026-12-01T09:15:05Z',
+      };
+      _aiMessages.add(reply);
+      return {
+        'success': true,
+        'data': {
+          'message': msg,
+          'reply': reply,
+          'ai_available': true,
+        },
+      };
+    }
     return {
       'success': true,
       'data': {
@@ -666,4 +691,99 @@ void main() {
     expect(find.byKey(const ValueKey('turnstile-captcha-card')), findsOneWidget);
     expect(fakeApi.captchaCalls, greaterThanOrEqualTo(2));
   });
+
+  testWidgets('AliceAiScreen displays animated thinking card while waiting', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final fakeApi = _FakeLiveApi()..aiReplyGate = gate;
+
+    await tester.pumpWidget(
+      MaterialApp(home: AliceAiScreen(api: fakeApi)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Ruam di sela jari ini kenapa?');
+    await tester.tap(find.byKey(const ValueKey('alice-send-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.byKey(const ValueKey('alice-thinking-card')), findsOneWidget);
+    expect(find.text('Alice sedang berpikir...'), findsWidgets);
+    expect(find.text('Mengirim ke server Helavio...'), findsNothing);
+    expect(find.text('Ruam di sela jari ini kenapa?'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('alice-thinking-card')), findsNothing);
+    expect(
+      find.text(
+        'Ini tampak seperti ruam kulit ringan, jaga tetap bersih dan kering.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'HomeScreen hides fake doctors when 0 verified doctors exist and syncs Atur Fitur shortcuts',
+    (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeScreen(
+              greeting: 'Selamat sore,',
+              loadUser: () async => {'name': 'Vlio', 'token_balance': 50},
+              loadArticles: () async => [
+                {
+                  'title': 'Panduan Menjaga Kesehatan Kulit',
+                  'published_at': 'Hari ini',
+                  'content': 'Konten artikel.',
+                },
+              ],
+              loadDoctors: () async => const [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default shortcuts appear
+      expect(find.text('Langganan'), findsOneWidget);
+      expect(find.text('Artikel Sehat'), findsNothing);
+
+      // No fake placeholder meme doctors appear
+      expect(find.text('dr. Ironi'), findsNothing);
+      expect(find.text('dr. Dokter'), findsNothing);
+      expect(find.text('dr. Rusdi'), findsNothing);
+      expect(find.byKey(const ValueKey('helavio-doctors-empty')), findsOneWidget);
+      expect(find.text('Belum ada dokter terverifikasi'), findsOneWidget);
+
+      // Open Atur Fitur and replace Langganan with Artikel Sehat
+      await tester.tap(find.byKey(const ValueKey('helavio-Atur fitur')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AturFiturScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('atur-fitur-edit-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('fav-feature-langganan')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('all-feature-artikel')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('atur-fitur-save-button')));
+      await tester.pumpAndSettle();
+
+      // Returned to HomeScreen: shortcut card updated immediately
+      expect(find.text('Artikel Sehat'), findsOneWidget);
+      expect(find.text('Langganan'), findsNothing);
+    },
+  );
 }

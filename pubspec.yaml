@@ -48,6 +48,7 @@ flutter:
   assets:
     - assets/icon/
     - assets/figma/
+    - assets/figma/features/
 
   fonts:
     - family: Tilt Warp
