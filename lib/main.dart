@@ -170,7 +170,7 @@ class _HomePageScaffold extends StatefulWidget {
 class _HomePageScaffoldState extends State<_HomePageScaffold> {
   int _currentIndex = 0;
   bool _notificationsOpen = false;
-  bool _navCollapsed = false;
+  bool _navCollapsed = true;
   late final NotificationInbox _inbox;
 
   @override
@@ -197,12 +197,12 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
-    if (notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta ?? 0;
-      if (delta > 6 && notification.metrics.pixels > 48 && !_navCollapsed) {
+    if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null &&
+        !_navCollapsed) {
+      final delta = (notification.scrollDelta ?? 0).abs();
+      if (delta > 8) {
         setState(() => _navCollapsed = true);
-      } else if (notification.metrics.pixels <= 8 && _navCollapsed) {
-        setState(() => _navCollapsed = false);
       }
     }
     return false;
@@ -213,32 +213,32 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
       unreadNotifications: _inbox.unreadCount,
       onNotifications: () => setState(() {
         _notificationsOpen = true;
-        _navCollapsed = false;
+        _navCollapsed = true;
       }),
     ),
     ExploreScreen(
       onBack: () => setState(() {
         _currentIndex = 0;
-        _navCollapsed = false;
+        _navCollapsed = true;
       }),
     ),
     BmiCalculatorScreen(
       onOpenArticles: () => setState(() {
         _currentIndex = 1;
-        _navCollapsed = false;
+        _navCollapsed = true;
       }),
     ),
     AccountScreen(
       onNotifications: () => setState(() {
         _notificationsOpen = true;
-        _navCollapsed = false;
+        _navCollapsed = true;
       }),
     ),
     NotificationsScreen(
       inbox: _inbox,
       onBack: () => setState(() {
         _notificationsOpen = false;
-        _navCollapsed = false;
+        _navCollapsed = true;
       }),
     ),
   ];
@@ -246,10 +246,14 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_notificationsOpen,
+      canPop: !_notificationsOpen && _navCollapsed,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _notificationsOpen) {
-          setState(() => _notificationsOpen = false);
+        if (!didPop) {
+          if (!_navCollapsed) {
+            setState(() => _navCollapsed = true);
+          } else if (_notificationsOpen) {
+            setState(() => _notificationsOpen = false);
+          }
         }
       },
       child: Scaffold(
@@ -264,7 +268,18 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
                 children: _pages,
               ),
             ),
+            Positioned.fill(
+              key: const ValueKey('helavio-nav-backdrop'),
+              child: IgnorePointer(
+                ignoring: _navCollapsed,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => setState(() => _navCollapsed = true),
+                ),
+              ),
+            ),
             Positioned(
+              key: const ValueKey('helavio-floating-nav'),
               left: 0,
               right: 0,
               bottom: 0,
@@ -275,6 +290,7 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
                 collapsed: _navCollapsed,
                 unreadCount: _inbox.unreadCount,
                 onExpand: () => setState(() => _navCollapsed = false),
+                onCollapse: () => setState(() => _navCollapsed = true),
                 onTap: (index) {
                   if (index == 2) {
                     Navigator.of(context).push(
@@ -286,7 +302,6 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
                   }
                   setState(() {
                     _notificationsOpen = false;
-                    _navCollapsed = false;
                     switch (index) {
                       case 0:
                         _currentIndex = 0;

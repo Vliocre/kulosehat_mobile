@@ -22,18 +22,31 @@ android {
         versionName = flutter.versionName
     }
 
+    val releaseKeystore = file("kulosehat.jks")
+    val hasReleaseSigning =
+        releaseKeystore.exists() &&
+        !System.getenv("KEY_STORE_PASSWORD").isNullOrEmpty() &&
+        !System.getenv("KEY_ALIAS").isNullOrEmpty() &&
+        !System.getenv("KEY_PASSWORD").isNullOrEmpty()
+
     signingConfigs {
-        create("release") {
-            storeFile = file("kulosehat.jks")
-            storePassword = System.getenv("KEY_STORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS")
-            keyPassword = System.getenv("KEY_PASSWORD")
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEY_STORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -586,9 +586,9 @@ out center 60;
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const map = L.map('map', { zoomControl: false }).setView([$_defaultLat, $_defaultLng], 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+      attribution: 'Tiles &copy; Esri'
     }).addTo(map);
     const layerGroup = L.layerGroup().addTo(map);
     let userMarker = null;
@@ -1187,7 +1187,7 @@ class _FaskesDetailScreenState extends State<FaskesDetailScreen> {
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const map = L.map('map', { zoomControl: false, dragging: true }).setView([${f.lat}, ${f.lng}], 15);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OSM' }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri' }).addTo(map);
     L.circleMarker([${f.lat}, ${f.lng}], { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#0B6357', fillOpacity: 1 }).addTo(map);
     if (${uLat != f.lat || uLng != f.lng}) {
       L.polyline([[$uLat, $uLng], [${f.lat}, ${f.lng}]], { color: '#0B6357', weight: 3, dashArray: '6, 6' }).addTo(map);

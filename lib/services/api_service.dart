@@ -51,7 +51,7 @@ class ApiService {
     if (kDebugMode) {
       return 'http://127.0.0.1:8000/api';
     }
-    return 'https://kulosehat.site/api';
+    return 'https://helavio.my.id/api';
   }
 
   static String _normalizeBaseUrl(String url) {
