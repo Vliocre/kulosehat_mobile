@@ -19,12 +19,14 @@ import 'profile_screen.dart';
 /// Halaman Profil Helavio dengan badge pesan belum dibaca realtime.
 class AccountScreen extends StatefulWidget {
   final VoidCallback onNotifications;
+  final int unreadNotifications;
   final ApiService? api;
   final bool enableRealtime;
 
   const AccountScreen({
     super.key,
     required this.onNotifications,
+    this.unreadNotifications = 0,
     this.api,
     this.enableRealtime = true,
   });
@@ -725,6 +727,7 @@ class _AccountScreenState extends State<AccountScreen> {
                             icon: Icons.notifications_none_rounded,
                             title: 'Notifikasi',
                             subtitle: 'Pengaturan pengingat & update terkini',
+                            badgeCount: widget.unreadNotifications,
                             onTap: widget.onNotifications,
                           ),
                           const Divider(

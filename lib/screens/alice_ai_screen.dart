@@ -598,7 +598,6 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: HelavioColors.border),
               boxShadow: HelavioColors.cardShadow,
             ),
             child: Row(
@@ -667,7 +666,7 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: HelavioColors.border),
+                boxShadow: HelavioColors.cardShadow,
               ),
               child: Text(
                 prompt,
@@ -881,7 +880,6 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: HelavioColors.border),
             boxShadow: HelavioColors.cardShadow,
           ),
           child: Column(
@@ -987,11 +985,16 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              OutlinedButton(
+              FilledButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const KeluhanScreen(),
                   ),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: HelavioColors.softTint,
+                  foregroundColor: HelavioColors.tealDark,
+                  elevation: 0,
                 ),
                 child: const Text(
                   'Buka Keluhan',
@@ -1015,7 +1018,6 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: HelavioColors.border),
             boxShadow: HelavioColors.cardShadow,
           ),
           child: Column(
@@ -1100,6 +1102,7 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                 ),
                 decoration: InputDecoration(
                   isDense: true,
+                  filled: false,
                   hintText: _thinking
                       ? 'Alice sedang berpikir...'
                       : 'Tulis keluhan atau pertanyaan...',
@@ -1108,6 +1111,9 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                     color: HelavioColors.subtle,
                   ),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
                   contentPadding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
                 ),
               ),
@@ -1319,7 +1325,6 @@ class _AliceThinkingCardState extends State<_AliceThinkingCard>
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: HelavioColors.border),
                 boxShadow: HelavioColors.cardShadow,
               ),
               child: Column(
@@ -1439,11 +1444,6 @@ class _AliceActionChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: highlighted ? HelavioColors.softTint : HelavioColors.canvas,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: highlighted
-                ? HelavioColors.teal.withValues(alpha: 0.35)
-                : HelavioColors.border,
-          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

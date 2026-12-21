@@ -797,9 +797,9 @@ class _LoginScreenState extends State<LoginScreen> {
     decoration: InputDecoration(
       hintText: label,
       filled: true,
-      fillColor: email ? const Color(0xFFD4D4D4) : Colors.white,
+      fillColor: const Color(0xFFF2F7F6),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      prefixIcon: Icon(icon, color: const Color(0xFF858585), size: 25),
+      prefixIcon: Icon(icon, color: const Color(0xFF858585), size: 22),
       suffixIcon: secret
           ? IconButton(
               tooltip: _obscure
@@ -813,16 +813,16 @@ class _LoginScreenState extends State<LoginScreen> {
             )
           : null,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(7),
-        borderSide: const BorderSide(color: Color(0xFF6C6C6C)),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(7),
-        borderSide: const BorderSide(color: Color(0xFF6C6C6C)),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(7),
-        borderSide: const BorderSide(color: _teal, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
       ),
     ),
   );

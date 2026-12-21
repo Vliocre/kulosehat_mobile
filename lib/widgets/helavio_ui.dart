@@ -203,14 +203,9 @@ class _HelavioHomeNavigationState extends State<HelavioHomeNavigation>
                                 height: _barHeight,
                                 decoration: BoxDecoration(
                                   color: Colors.white.withValues(
-                                    alpha: lerpDouble(0.95, 0.91, progress)!,
+                                    alpha: lerpDouble(0.95, 0.92, progress)!,
                                   ),
                                   borderRadius: BorderRadius.circular(28),
-                                  border: Border.all(
-                                    color: HelavioColors.border.withValues(
-                                      alpha: 0.95,
-                                    ),
-                                  ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: HelavioColors.ink.withValues(
@@ -419,10 +414,44 @@ class _HelavioHomeNavigationState extends State<HelavioHomeNavigation>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                active ? activeIcon : icon,
-                size: active ? 20 : 21,
-                color: active ? HelavioColors.tealDark : HelavioColors.muted,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    active ? activeIcon : icon,
+                    size: active ? 20 : 21,
+                    color: active ? HelavioColors.tealDark : HelavioColors.muted,
+                  ),
+                  if (widget.unreadCount > 0 && (index == 0 || index == 4))
+                    Positioned(
+                      right: -5,
+                      top: -4,
+                      child: Container(
+                        key: ValueKey('helavio-nav-unread-$index'),
+                        constraints: const BoxConstraints(
+                          minWidth: 14,
+                          minHeight: 14,
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: const BoxDecoration(
+                          color: HelavioColors.danger,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          widget.unreadCount > 9
+                              ? '9+'
+                              : '${widget.unreadCount}',
+                          style: const TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               if (active) ...[
                 const SizedBox(height: 1),
@@ -491,13 +520,9 @@ class _HelavioHomeNavigationState extends State<HelavioHomeNavigation>
             child: Ink(
               width: _aliceSize,
               height: _aliceSize,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 gradient: HelavioColors.headerGradient,
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  width: 2,
-                ),
               ),
               child: Center(
                 child: SvgPicture.asset(

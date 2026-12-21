@@ -83,6 +83,7 @@ class _FaskesTerdekatScreenState extends State<FaskesTerdekatScreen> {
   static const _overpassEndpoints = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter',
   ];
 
   final TextEditingController _search = TextEditingController();
@@ -289,11 +290,11 @@ out center 60;
               Uri.parse(endpoint),
               headers: const {
                 'Accept': 'application/json',
-                'User-Agent': 'HelavioKuloSehatMobile/1.0',
+                'User-Agent': 'HelavioKuloSehatMobile/1.0 (https://helavio.my.id)',
               },
               body: {'data': query},
             )
-            .timeout(const Duration(seconds: 16));
+            .timeout(const Duration(seconds: 9));
         if (response.statusCode == 200) {
           successResponse = response;
           break;
@@ -305,6 +306,8 @@ out center 60;
     }
 
     if (successResponse == null) {
+      final fallback = await _fetchPhotonFacilities(lat, lng);
+      if (fallback.isNotEmpty) return fallback;
       throw lastError ?? Exception('Overpass request failed');
     }
 
@@ -440,6 +443,124 @@ out center 60;
 
     rawList.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     final limited = rawList.take(35).toList();
+    if (limited.isEmpty) {
+      return _fetchPhotonFacilities(lat, lng);
+    }
+
+    return _normalizeFacilityList(limited);
+  }
+
+  Future<List<HealthFacility>> _fetchPhotonFacilities(
+    double lat,
+    double lng,
+  ) async {
+    const searches = [
+      ('rumah sakit', 'Rumah Sakit'),
+      ('klinik', 'Klinik'),
+      ('apotek', 'Apotek'),
+    ];
+    final rawList = <_ParsedFacility>[];
+    final seen = <String>{};
+
+    for (final (keyword, defaultCategory) in searches) {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/api/', {
+          'q': keyword,
+          'lat': lat.toStringAsFixed(5),
+          'lon': lng.toStringAsFixed(5),
+          'limit': '12',
+        });
+        final response = await _httpClient
+            .get(
+              uri,
+              headers: const {
+                'Accept': 'application/json',
+                'User-Agent': 'HelavioKuloSehatMobile/1.0 (https://helavio.my.id)',
+              },
+            )
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) continue;
+
+        final decoded = jsonDecode(response.body);
+        final features = decoded is Map ? decoded['features'] : null;
+        if (features is! List) continue;
+
+        for (final feat in features) {
+          if (feat is! Map) continue;
+          final props = feat['properties'] is Map
+              ? Map<String, dynamic>.from(feat['properties'] as Map)
+              : <String, dynamic>{};
+          final geom = feat['geometry'] is Map
+              ? Map<String, dynamic>.from(feat['geometry'] as Map)
+              : <String, dynamic>{};
+          final coords = geom['coordinates'] is List
+              ? geom['coordinates'] as List
+              : const [];
+          if (coords.length < 2) continue;
+
+          final fLng = _toDouble(coords[0]);
+          final fLat = _toDouble(coords[1]);
+          if (fLat == null || fLng == null) continue;
+
+          final distanceKm = _haversineKm(lat, lng, fLat, fLng);
+          if (distanceKm > 35) continue;
+
+          final name = (props['name'] ?? '').toString().trim();
+          if (name.isEmpty) continue;
+
+          final dedupeKey =
+              '${name.toLowerCase()}_${fLat.toStringAsFixed(3)}_${fLng.toStringAsFixed(3)}';
+          if (!seen.add(dedupeKey)) continue;
+
+          final osmValue = (props['osm_value'] ?? '').toString().toLowerCase();
+          final category = switch (osmValue) {
+            'hospital' => 'Rumah Sakit',
+            'clinic' => 'Klinik',
+            'pharmacy' => 'Apotek',
+            _ => defaultCategory,
+          };
+
+          final roundedKm = double.parse(distanceKm.toStringAsFixed(1));
+          final etaMinutes = math.max(2, (distanceKm / 0.42).round());
+          final hasIgd = category == 'Rumah Sakit';
+          final addrParts = [
+            (props['street'] ?? '').toString().trim(),
+            (props['district'] ?? '').toString().trim(),
+            (props['city'] ?? props['county'] ?? '').toString().trim(),
+          ].where((e) => e.isNotEmpty).toList();
+
+          rawList.add(
+            _ParsedFacility(
+              id: 'photon-${props['osm_id'] ?? rawList.length}',
+              name: name,
+              category: category,
+              address: addrParts.isNotEmpty
+                  ? addrParts.join(', ')
+                  : 'Koordinat ${fLat.toStringAsFixed(4)}, ${fLng.toStringAsFixed(4)}',
+              distanceKm: roundedKm,
+              etaMinutes: etaMinutes,
+              openLabel: category,
+              hasIgd: hasIgd,
+              statusLabel: hasIgd ? 'Ada IGD' : category,
+              phone: '',
+              services: hasIgd
+                  ? const ['IGD / Darurat', 'Rawat Jalan']
+                  : [category],
+              hoursText: 'Jam operasional belum tercatat di OpenStreetMap',
+              lat: fLat,
+              lng: fLng,
+              website: '',
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+
+    rawList.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+    return _normalizeFacilityList(rawList.take(30).toList());
+  }
+
+  List<HealthFacility> _normalizeFacilityList(List<_ParsedFacility> limited) {
     if (limited.isEmpty) return [];
 
     // Compute normalized preview coordinates for fallback canvas (tests / non-WebView)
@@ -734,13 +855,19 @@ out center 60;
                                     _syncMapMarkers();
                                   },
                                   decoration: const InputDecoration(
+                                    filled: false,
                                     hintText: 'Cari RS, klinik, atau apotek...',
                                     hintStyle: TextStyle(
                                       fontSize: 13.5,
                                       color: HelavioColors.subtle,
                                     ),
                                     border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
                                     isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -796,11 +923,7 @@ out center 60;
                                   ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(999),
-                                    side: BorderSide(
-                                      color: _selectedFilter == filter
-                                          ? HelavioColors.tealDark
-                                          : HelavioColors.border,
-                                    ),
+                                    side: BorderSide.none,
                                   ),
                                   showCheckmark: false,
                                 ),

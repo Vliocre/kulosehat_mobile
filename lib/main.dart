@@ -106,18 +106,15 @@ class MyApp extends StatelessWidget {
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: HelavioColors.border),
+              borderSide: BorderSide.none,
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: HelavioColors.border),
+              borderSide: BorderSide.none,
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(
-                color: HelavioColors.tealDark,
-                width: 1.6,
-              ),
+              borderSide: BorderSide.none,
             ),
           ),
         ),
@@ -256,6 +253,7 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
       }),
     ),
     AccountScreen(
+      unreadNotifications: _inbox.unreadCount,
       onNotifications: () => setState(() {
         _notificationsOpen = true;
         _navCollapsed = true;

@@ -118,14 +118,15 @@ class HelavioHero extends StatelessWidget {
   }
 }
 
-/// Preserves state for each tab (like IndexedStack) while animating transitions
-/// between tabs with a subtle shared-axis fade + scale + slide motion.
+/// Preserves state for each tab via IndexedStack (so an inactive higher-index
+/// tab can never paint over the active tab) while animating each switch with a
+/// snappy shared-axis fade + glide motion.
 class HelavioSharedTabSwitcher extends StatefulWidget {
   const HelavioSharedTabSwitcher({
     super.key,
     required this.currentIndex,
     required this.children,
-    this.duration = const Duration(milliseconds: 280),
+    this.duration = const Duration(milliseconds: 220),
   });
 
   final int currentIndex;
@@ -137,78 +138,63 @@ class HelavioSharedTabSwitcher extends StatefulWidget {
       _HelavioSharedTabSwitcherState();
 }
 
-class _HelavioSharedTabSwitcherState extends State<HelavioSharedTabSwitcher> {
+class _HelavioSharedTabSwitcherState extends State<HelavioSharedTabSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
   int _previousIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousIndex = widget.currentIndex;
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: 1.0,
+    );
+  }
 
   @override
   void didUpdateWidget(covariant HelavioSharedTabSwitcher oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentIndex != widget.currentIndex) {
       _previousIndex = oldWidget.currentIndex;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final animDuration = reduceMotion ? Duration.zero : widget.duration;
-    final movingForward = widget.currentIndex >= _previousIndex;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (var i = 0; i < widget.children.length; i++)
-          _TabTransitionLayer(
-            active: i == widget.currentIndex,
-            movingForward: movingForward,
-            duration: animDuration,
-            child: widget.children[i],
-          ),
-      ],
-    );
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
-}
-
-class _TabTransitionLayer extends StatelessWidget {
-  const _TabTransitionLayer({
-    required this.active,
-    required this.movingForward,
-    required this.duration,
-    required this.child,
-  });
-
-  final bool active;
-  final bool movingForward;
-  final Duration duration;
-  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final offsetX = active ? 0.0 : (movingForward ? -0.025 : 0.025);
+    final movingForward = widget.currentIndex >= _previousIndex;
+    final beginOffset = Offset(movingForward ? 0.025 : -0.025, 0.0);
 
-    return IgnorePointer(
-      ignoring: !active,
-      child: TickerMode(
-        enabled: active,
-        child: ExcludeSemantics(
-          excluding: !active,
-          child: AnimatedOpacity(
-            duration: duration,
-            curve: Curves.easeOutCubic,
-            opacity: active ? 1.0 : 0.0,
-            child: AnimatedSlide(
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              offset: Offset(offsetX, 0.0),
-              child: AnimatedScale(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                scale: active ? 1.0 : 0.985,
-                child: child,
-              ),
-            ),
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = Curves.easeOutCubic.transform(_controller.value);
+        final opacity = 0.72 + (0.28 * t);
+        final offset = Offset.lerp(beginOffset, Offset.zero, t) ?? Offset.zero;
+        return Opacity(
+          opacity: opacity,
+          child: FractionalTranslation(
+            translation: offset,
+            child: child,
           ),
-        ),
+        );
+      },
+      child: IndexedStack(
+        index: widget.currentIndex.clamp(0, widget.children.length - 1),
+        children: widget.children,
       ),
     );
   }
