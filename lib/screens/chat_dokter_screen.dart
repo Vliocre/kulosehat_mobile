@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
+import '../services/helavio_realtime_service.dart';
 import '../theme/helavio_theme.dart';
+import '../widgets/helavio_shared_transition.dart';
 
 class _DoctorChatMessage {
   const _DoctorChatMessage({
@@ -26,6 +28,18 @@ class _DoctorChatMessage {
   final String? imageUrl;
   final bool isRead;
 
+  _DoctorChatMessage copyWith({bool? isRead}) {
+    return _DoctorChatMessage(
+      id: id,
+      isUser: isUser,
+      senderName: senderName,
+      text: text,
+      timeLabel: timeLabel,
+      imageUrl: imageUrl,
+      isRead: isRead ?? this.isRead,
+    );
+  }
+
   factory _DoctorChatMessage.fromJson(Map<String, dynamic> json) {
     final rawUrl = (json['image_url'] ?? '').toString().trim();
     return _DoctorChatMessage(
@@ -36,6 +50,24 @@ class _DoctorChatMessage {
       timeLabel: _formatIsoTime(json['created_at']?.toString()),
       imageUrl: rawUrl.isEmpty ? null : ApiService.resolveApiMediaUrl(rawUrl),
       isRead: json['dibaca_at'] != null,
+    );
+  }
+
+  factory _DoctorChatMessage.fromRealtime(
+    RealtimeMessageEvent event, {
+    required bool isMine,
+  }) {
+    final label = event.timeLabel.isNotEmpty
+        ? event.timeLabel
+        : _formatIsoTime(event.createdAt);
+    return _DoctorChatMessage(
+      id: event.messageId,
+      isUser: isMine,
+      senderName: event.senderName,
+      text: event.pesan,
+      timeLabel: label,
+      imageUrl: event.apiImageUrl,
+      isRead: event.dibacaAt != null && event.dibacaAt!.isNotEmpty,
     );
   }
 }
@@ -59,6 +91,7 @@ class ChatDokterScreen extends StatefulWidget {
     this.doctorInitials = 'DR',
     this.api,
     this.enablePolling = true,
+    this.avatarHeroTag,
   });
 
   final int conversationId;
@@ -67,6 +100,7 @@ class ChatDokterScreen extends StatefulWidget {
   final String doctorInitials;
   final ApiService? api;
   final bool enablePolling;
+  final String? avatarHeroTag;
 
   @override
   State<ChatDokterScreen> createState() => _ChatDokterScreenState();
@@ -79,9 +113,16 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
   final ImagePicker _picker = ImagePicker();
 
   Timer? _pollTimer;
+  HelavioRealtimeService? _realtime;
+  StreamSubscription<RealtimeMessageEvent>? _realtimeMsgSub;
+  StreamSubscription<RealtimeConversationEvent>? _realtimeConvSub;
+  VoidCallback? _connListener;
+
   Map<String, String> _mediaHeaders = const {};
   List<_DoctorChatMessage> _messages = [];
 
+  int? _currentUserId;
+  bool _wsConnected = false;
   bool _loading = true;
   bool _sending = false;
   bool _closing = false;
@@ -104,13 +145,21 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
   }
 
   Future<void> _bootstrap() async {
-    final headers = await _api.authMediaHeaders();
+    final results = await Future.wait([
+      _api.authMediaHeaders(),
+      _api.getCurrentUserId(),
+    ]);
     if (!mounted) return;
-    _mediaHeaders = headers;
+    _mediaHeaders = results[0] as Map<String, String>;
+    _currentUserId = results[1] as int?;
     await _loadDetail(showLoader: true);
+
     if (widget.enablePolling && mounted) {
+      _setupRealtime();
       _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
         if (!mounted || _sending || _closing) return;
+        // Skip periodic polling whenever WebSocket connection is active.
+        if (_wsConnected) return;
         if (_premiumStatus == 'requested' || _premiumStatus == 'active') {
           _loadDetail(showLoader: false);
         }
@@ -118,9 +167,85 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
     }
   }
 
+  void _setupRealtime() {
+    final realtime = HelavioRealtimeService(api: _api);
+    _realtime = realtime;
+
+    _connListener = () {
+      if (!mounted) return;
+      final connected = realtime.isConnected.value;
+      if (connected != _wsConnected) {
+        setState(() => _wsConnected = connected);
+      }
+    };
+    realtime.isConnected.addListener(_connListener!);
+
+    _realtimeMsgSub = realtime.messages.listen((event) {
+      if (!mounted || event.keluhanId != widget.conversationId) return;
+      if (_messages.any((m) => m.id > 0 && m.id == event.messageId)) return;
+
+      final isMine = _currentUserId != null
+          ? event.senderId == _currentUserId
+          : event.senderRole != 'dokter';
+
+      setState(() {
+        _messages = [
+          ..._messages,
+          _DoctorChatMessage.fromRealtime(event, isMine: isMine),
+        ];
+        if (event.conversationStatus.isNotEmpty) {
+          _premiumStatus = event.conversationStatus;
+        }
+      });
+      _scrollToBottom();
+
+      if (!isMine) {
+        unawaited(_api.markPremiumConversationRead(widget.conversationId));
+      }
+    });
+
+    _realtimeConvSub = realtime.conversationUpdates.listen((event) {
+      if (!mounted || event.keluhanId != widget.conversationId) return;
+
+      if (event.action == 'read') {
+        if (_currentUserId == null || event.actorId != _currentUserId) {
+          setState(() {
+            _messages = _messages
+                .map((m) => m.isUser ? m.copyWith(isRead: true) : m)
+                .toList();
+          });
+        }
+        return;
+      }
+
+      if (event.premiumStatus.isNotEmpty &&
+          event.premiumStatus != _premiumStatus) {
+        setState(() {
+          _premiumStatus = event.premiumStatus;
+          if (_premiumStatus == 'closed' || _premiumStatus == 'rejected') {
+            _canSend = false;
+          }
+        });
+        unawaited(_loadDetail(showLoader: false));
+      }
+    });
+
+    unawaited(
+      realtime.connect(['private-premium.conversation.${widget.conversationId}']),
+    );
+  }
+
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _realtimeMsgSub?.cancel();
+    _realtimeConvSub?.cancel();
+    if (_realtime != null) {
+      if (_connListener != null) {
+        _realtime!.isConnected.removeListener(_connListener!);
+      }
+      unawaited(_realtime!.dispose());
+    }
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
@@ -146,9 +271,15 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
             : const [];
         final parsed = rawMessages
             .whereType<Map>()
-            .map(
-              (m) => _DoctorChatMessage.fromJson(Map<String, dynamic>.from(m)),
-            )
+            .map((m) {
+              final map = Map<String, dynamic>.from(m);
+              if (map['is_mine'] == true &&
+                  _currentUserId == null &&
+                  map['sender_id'] is num) {
+                _currentUserId = (map['sender_id'] as num).toInt();
+              }
+              return _DoctorChatMessage.fromJson(map);
+            })
             .toList();
         final hadCount = _messages.length;
 
@@ -294,7 +425,9 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
           Map<String, dynamic>.from(res['data'] as Map),
         );
         setState(() {
-          _messages.add(msg);
+          if (!_messages.any((m) => m.id > 0 && m.id == msg.id)) {
+            _messages.add(msg);
+          }
           _composer.clear();
           _pendingImagePath = null;
           _pendingImageName = null;
@@ -393,9 +526,12 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
   };
 
   String get _bannerLabel => switch (_premiumStatus) {
-    'active' => 'Sesi aktif · Sinkron dengan website Helavio',
-    'requested' =>
-      'Menunggu dokter menerima konsultasi · Pesan tambahan tetap tersimpan',
+    'active' => _wsConnected
+        ? 'Terhubung realtime · Sinkron dengan website Helavio'
+        : 'Sesi aktif · Sinkron dengan website Helavio',
+    'requested' => _wsConnected
+        ? 'Realtime aktif · Menunggu dokter menerima konsultasi'
+        : 'Menunggu dokter menerima konsultasi · Pesan tambahan tetap tersimpan',
     'closed' => 'Sesi konsultasi selesai · Riwayat hanya baca',
     'paused' => 'Sesi dijeda sementara',
     'rejected' => 'Permintaan konsultasi ditolak dokter',
@@ -426,15 +562,18 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
                         size: 19,
                       ),
                     ),
-                    CircleAvatar(
-                      radius: 19,
-                      backgroundColor: Colors.white,
-                      child: Text(
-                        widget.doctorInitials,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: HelavioColors.tealDark,
+                    HelavioHero(
+                      tag: widget.avatarHeroTag,
+                      child: CircleAvatar(
+                        radius: 19,
+                        backgroundColor: Colors.white,
+                        child: Text(
+                          widget.doctorInitials,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: HelavioColors.tealDark,
+                          ),
                         ),
                       ),
                     ),
@@ -484,16 +623,26 @@ class _ChatDokterScreenState extends State<ChatDokterScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                Icon(
-                  _premiumStatus == 'active'
-                      ? Icons.verified_rounded
-                      : Icons.schedule_rounded,
-                  size: 15,
-                  color: _premiumStatus == 'active'
-                      ? HelavioColors.tealDark
-                      : HelavioColors.muted,
-                ),
-                const SizedBox(width: 6),
+                if (_wsConnected)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF16A34A),
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                else
+                  Icon(
+                    _premiumStatus == 'active'
+                        ? Icons.verified_rounded
+                        : Icons.schedule_rounded,
+                    size: 15,
+                    color: _premiumStatus == 'active'
+                        ? HelavioColors.tealDark
+                        : HelavioColors.muted,
+                  ),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Text(
                     _bannerLabel,

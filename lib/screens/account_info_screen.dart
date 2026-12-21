@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../theme/helavio_theme.dart';
+import '../widgets/helavio_shared_transition.dart';
 import 'profile_screen.dart';
 
 /// Figma 2142:901 (Informasi Akun).
 class AccountInfoScreen extends StatelessWidget {
-  const AccountInfoScreen({super.key});
+  const AccountInfoScreen({super.key, this.avatarHeroTag});
+
+  final String? avatarHeroTag;
 
   String _initials(String name) {
     final parts = name
@@ -33,20 +36,23 @@ class AccountInfoScreen extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        CircleAvatar(
-          radius: 42,
-          backgroundColor: HelavioColors.softTintAlt,
-          backgroundImage: image,
-          child: image == null
-              ? Text(
-                  _initials(name),
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: HelavioColors.tealDark,
-                  ),
-                )
-              : null,
+        HelavioHero(
+          tag: avatarHeroTag,
+          child: CircleAvatar(
+            radius: 42,
+            backgroundColor: HelavioColors.softTintAlt,
+            backgroundImage: image,
+            child: image == null
+                ? Text(
+                    _initials(name),
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: HelavioColors.tealDark,
+                    ),
+                  )
+                : null,
+          ),
         ),
         Positioned(
           right: -2,
@@ -57,7 +63,13 @@ class AccountInfoScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: HelavioColors.tealDark,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: const Icon(
               Icons.camera_alt_outlined,
@@ -73,7 +85,10 @@ class AccountInfoScreen extends StatelessWidget {
   void _openEdit(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const ProfileScreen(startEditing: true),
+        builder: (_) => ProfileScreen(
+          startEditing: true,
+          avatarHeroTag: avatarHeroTag,
+        ),
       ),
     );
   }

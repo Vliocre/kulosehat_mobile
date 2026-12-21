@@ -1,33 +1,116 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
+import '../services/helavio_realtime_service.dart';
 import '../theme/helavio_theme.dart';
 import '../widgets/helavio_customer_service.dart';
+import '../widgets/helavio_shared_transition.dart';
 import 'account_info_screen.dart';
 import 'history_screen.dart';
 import 'pesan_masuk_screen.dart';
 import 'premium_plans_screen.dart';
 import 'profile_screen.dart';
 
-/// Figma 2142:900 (Profil). Navigation is supplied by the shared floating navbar.
+/// Halaman Profil Helavio dengan badge pesan belum dibaca realtime.
 class AccountScreen extends StatefulWidget {
   final VoidCallback onNotifications;
-  const AccountScreen({super.key, required this.onNotifications});
+  final ApiService? api;
+  final bool enableRealtime;
+
+  const AccountScreen({
+    super.key,
+    required this.onNotifications,
+    this.api,
+    this.enableRealtime = true,
+  });
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
 class _AccountScreenState extends State<AccountScreen> {
+  late final ApiService _api;
+  HelavioRealtimeService? _realtime;
+  StreamSubscription<RealtimeMessageEvent>? _msgSub;
+  StreamSubscription<RealtimeConversationEvent>? _convSub;
+
   String _lastBmi = '22.5 (Normal)';
+  int _unreadMessagesCount = 0;
+  int? _currentUserId;
 
   @override
   void initState() {
     super.initState();
+    _api = widget.api ?? ApiService();
     _loadLastBmi();
+    _loadUnreadCount();
+    if (widget.enableRealtime) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _connectInboxRealtime();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _msgSub?.cancel();
+    _convSub?.cancel();
+    if (_realtime != null) {
+      unawaited(_realtime!.dispose());
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadUnreadCount() async {
+    try {
+      final count = await _api.getUnreadMessagesCount();
+      if (mounted && count != _unreadMessagesCount) {
+        setState(() => _unreadMessagesCount = count < 0 ? 0 : count);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _connectInboxRealtime() async {
+    int? userId;
+    try {
+      final raw = context.read<AuthProvider>().user?['id'];
+      if (raw is int) {
+        userId = raw;
+      } else if (raw is num) {
+        userId = raw.toInt();
+      } else {
+        userId = int.tryParse(raw?.toString() ?? '');
+      }
+    } catch (_) {}
+    userId ??= await _api.getCurrentUserId();
+    if (!mounted || userId == null || userId <= 0) return;
+
+    _currentUserId = userId;
+    final realtime = HelavioRealtimeService(api: _api);
+    _realtime = realtime;
+
+    _msgSub = realtime.messages.listen((event) {
+      if (!mounted || _currentUserId == null) return;
+      if (event.recipientId == _currentUserId) {
+        setState(() {
+          _unreadMessagesCount =
+              event.recipientUnreadCount < 0 ? 0 : event.recipientUnreadCount;
+        });
+      }
+    });
+
+    _convSub = realtime.conversationUpdates.listen((event) {
+      if (!mounted || _currentUserId == null) return;
+      final next = event.unreadCountForUser(_currentUserId!);
+      setState(() => _unreadMessagesCount = next < 0 ? 0 : next);
+    });
+
+    unawaited(realtime.connect(['private-user.$userId.inbox']));
   }
 
   Future<void> _loadLastBmi() async {
@@ -43,7 +126,10 @@ class _AccountScreenState extends State<AccountScreen> {
   void _edit(BuildContext context) => Navigator.push(
     context,
     MaterialPageRoute<void>(
-      builder: (_) => const ProfileScreen(startEditing: true),
+      builder: (_) => const ProfileScreen(
+        startEditing: true,
+        avatarHeroTag: 'helavio-user-avatar',
+      ),
     ),
   );
 
@@ -230,20 +316,23 @@ class _AccountScreenState extends State<AccountScreen> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        CircleAvatar(
-          radius: 30,
-          backgroundColor: HelavioColors.softTintAlt,
-          backgroundImage: image,
-          child: image == null
-              ? Text(
-                  _initials(name),
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: HelavioColors.tealDark,
-                  ),
-                )
-              : null,
+        HelavioHero(
+          tag: 'helavio-user-avatar',
+          child: CircleAvatar(
+            radius: 30,
+            backgroundColor: HelavioColors.softTintAlt,
+            backgroundImage: image,
+            child: image == null
+                ? Text(
+                    _initials(name),
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: HelavioColors.tealDark,
+                    ),
+                  )
+                : null,
+          ),
         ),
         Positioned(
           right: -2,
@@ -256,7 +345,13 @@ class _AccountScreenState extends State<AccountScreen> {
               decoration: BoxDecoration(
                 color: HelavioColors.tealDark,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.16),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: const Icon(
                 Icons.edit_rounded,
@@ -451,21 +546,20 @@ class _AccountScreenState extends State<AccountScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          OutlinedButton(
+                          FilledButton(
                             key: const ValueKey('account-Edit profil'),
                             onPressed: () => _edit(context),
-                            style: OutlinedButton.styleFrom(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: HelavioColors.softTint,
                               foregroundColor: HelavioColors.tealDark,
-                              side: const BorderSide(
-                                color: HelavioColors.border,
-                              ),
+                              elevation: 0,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 7,
+                                horizontal: 12,
+                                vertical: 8,
                               ),
                               minimumSize: Size.zero,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(11),
                               ),
                             ),
                             child: const Text(
@@ -495,9 +589,20 @@ class _AccountScreenState extends State<AccountScreen> {
                           vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: HelavioColors.goldSoft,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFFFFF8E1), Color(0xFFFEF0C7)],
+                          ),
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: HelavioColors.goldBorder),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF92400E)
+                                  .withValues(alpha: 0.08),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
                         child: Row(
                           children: [
@@ -577,7 +682,9 @@ class _AccountScreenState extends State<AccountScreen> {
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(
-                                builder: (_) => const AccountInfoScreen(),
+                                builder: (_) => const AccountInfoScreen(
+                                  avatarHeroTag: 'helavio-user-avatar',
+                                ),
                               ),
                             ),
                           ),
@@ -591,14 +698,21 @@ class _AccountScreenState extends State<AccountScreen> {
                             key: const ValueKey('account-Pesan'),
                             icon: Icons.chat_bubble_outline_rounded,
                             title: 'Pesan Masuk',
-                            subtitle: 'Balasan dokter, pengingat, dan info admin',
-                            badgeCount: 2,
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => const PesanMasukScreen(),
-                              ),
-                            ),
+                            subtitle: _unreadMessagesCount > 0
+                                ? '$_unreadMessagesCount pesan belum dibaca dari dokter'
+                                : 'Balasan dokter dan ruang konsultasi',
+                            badgeCount: _unreadMessagesCount,
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => PesanMasukScreen(api: _api),
+                                ),
+                              );
+                              if (mounted) {
+                                _loadUnreadCount();
+                              }
+                            },
                           ),
                           const Divider(
                             height: 1,
@@ -693,9 +807,8 @@ class _AccountScreenState extends State<AccountScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFF1F1),
+                          color: const Color(0xFFFFEFEF),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFFCDADA)),
                         ),
                         child: const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -797,6 +910,7 @@ class _AccountMenuRow extends StatelessWidget {
             ),
             if (badgeCount > 0)
               Container(
+                key: const ValueKey('account-unread-badge'),
                 margin: const EdgeInsets.only(right: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
@@ -804,7 +918,7 @@ class _AccountMenuRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  '$badgeCount',
+                  badgeCount > 99 ? '99+' : '$badgeCount',
                   style: const TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,

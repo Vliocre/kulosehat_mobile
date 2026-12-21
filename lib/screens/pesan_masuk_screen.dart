@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
+import '../services/helavio_realtime_service.dart';
 import '../theme/helavio_theme.dart';
+import '../widgets/helavio_shared_transition.dart';
 import 'chat_dokter_screen.dart';
 import 'premium_plans_screen.dart';
 
@@ -180,6 +183,9 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
   late final ApiService _api;
   final TextEditingController _search = TextEditingController();
   final ImagePicker _picker = ImagePicker();
+  HelavioRealtimeService? _realtime;
+  StreamSubscription<RealtimeMessageEvent>? _msgSub;
+  StreamSubscription<RealtimeConversationEvent>? _convSub;
 
   String _selectedFilter = 'Semua';
   bool _loading = true;
@@ -195,16 +201,41 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _loadAll();
+    if (widget.enableChatPolling) {
+      _connectInboxRealtime();
+    }
+  }
+
+  Future<void> _connectInboxRealtime() async {
+    final userId = await _api.getCurrentUserId();
+    if (!mounted || userId == null || userId <= 0) return;
+
+    final realtime = HelavioRealtimeService(api: _api);
+    _realtime = realtime;
+
+    _msgSub = realtime.messages.listen((_) {
+      if (mounted) unawaited(_loadAll(silent: true));
+    });
+    _convSub = realtime.conversationUpdates.listen((_) {
+      if (mounted) unawaited(_loadAll(silent: true));
+    });
+
+    unawaited(realtime.connect(['private-user.$userId.inbox']));
   }
 
   @override
   void dispose() {
+    _msgSub?.cancel();
+    _convSub?.cancel();
+    if (_realtime != null) {
+      unawaited(_realtime!.dispose());
+    }
     _search.dispose();
     super.dispose();
   }
 
-  Future<void> _loadAll() async {
-    if (mounted) {
+  Future<void> _loadAll({bool silent = false}) async {
+    if (!silent && mounted) {
       setState(() {
         _loading = true;
         _errorMessage = null;
@@ -333,6 +364,7 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
           doctorInitials: thread.initials,
           api: _api,
           enablePolling: widget.enableChatPolling,
+          avatarHeroTag: 'inbox-doctor-avatar-${thread.id}',
         ),
       ),
     );
@@ -420,7 +452,7 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
                   const SizedBox(height: 12),
                 ],
                 if (_activeConversationId != null) ...[
-                  OutlinedButton.icon(
+                  FilledButton.icon(
                     onPressed: () {
                       Navigator.pop(ctx);
                       final active = _threads.firstWhere(
@@ -429,9 +461,10 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
                       );
                       _openChat(active);
                     },
-                    style: OutlinedButton.styleFrom(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: HelavioColors.softTint,
                       foregroundColor: HelavioColors.tealDark,
-                      side: const BorderSide(color: HelavioColors.tealDark),
+                      elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -460,11 +493,9 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
                             final palette =
                                 _avatarPalette[idx % _avatarPalette.length];
                             return ListTile(
+                              tileColor: HelavioColors.canvas,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                side: const BorderSide(
-                                  color: HelavioColors.border,
-                                ),
+                                borderRadius: BorderRadius.circular(16),
                               ),
                               leading: CircleAvatar(
                                 backgroundColor: palette.$1,
@@ -633,7 +664,7 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      OutlinedButton.icon(
+                      FilledButton.icon(
                         onPressed: submitting
                             ? null
                             : () async {
@@ -649,9 +680,13 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
                                   });
                                 }
                               },
-                        style: OutlinedButton.styleFrom(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: HelavioColors.softTint,
                           foregroundColor: HelavioColors.tealDark,
-                          side: const BorderSide(color: HelavioColors.border),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                         icon: const Icon(Icons.photo_outlined, size: 17),
                         label: Text(
@@ -1057,15 +1092,18 @@ class _PesanMasukScreenState extends State<PesanMasukScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: thread.avatarBg,
-                    child: Text(
-                      thread.initials,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: thread.avatarFg,
+                  HelavioHero(
+                    tag: 'inbox-doctor-avatar-${thread.id}',
+                    child: CircleAvatar(
+                      radius: 25,
+                      backgroundColor: thread.avatarBg,
+                      child: Text(
+                        thread.initials,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: thread.avatarFg,
+                        ),
                       ),
                     ),
                   ),

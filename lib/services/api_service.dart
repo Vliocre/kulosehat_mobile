@@ -151,6 +151,14 @@ class ApiService {
     return null;
   }
 
+  Future<int?> getCurrentUserId() async {
+    final user = await getSavedUser();
+    final raw = user?['id'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw?.toString() ?? '');
+  }
+
   String _profileOverrideKey(String email) =>
       'profile_override_${email.trim().toLowerCase()}';
 
@@ -945,6 +953,110 @@ class ApiService {
     data['success'] = false;
     data['status_code'] = response.statusCode;
     return data;
+  }
+
+  Future<Map<String, dynamic>> getRealtimeConfig() async {
+    final headers = await _getHeaders();
+    try {
+      final response = await _authRequest(
+        (client) =>
+            client.get(Uri.parse('$baseUrl/realtime/config'), headers: headers),
+        timeout: const Duration(seconds: 6),
+      );
+      final data = _decodeMapResponse(response);
+      if (response.statusCode == 200 && data['data'] is Map) {
+        return Map<String, dynamic>.from(data['data'] as Map);
+      }
+    } catch (e) {
+      debugPrint('GET /realtime/config failed: $e');
+    }
+    return const {'enabled': false};
+  }
+
+  Future<int> getUnreadMessagesCount() async {
+    final headers = await _getHeaders();
+    if (!headers.containsKey('Authorization')) return 0;
+    try {
+      final response = await _authRequest(
+        (client) => client.get(
+          Uri.parse('$baseUrl/premium/unread-count'),
+          headers: headers,
+        ),
+        timeout: const Duration(seconds: 6),
+      );
+      if (response.statusCode == 200) {
+        final data = _decodeMapResponse(response);
+        final inner = data['data'];
+        if (inner is Map && inner['unread_count'] is num) {
+          return (inner['unread_count'] as num).toInt();
+        }
+        if (data['unread_count'] is num) {
+          return (data['unread_count'] as num).toInt();
+        }
+      }
+    } catch (e) {
+      debugPrint('GET /premium/unread-count failed: $e');
+    }
+    return 0;
+  }
+
+  Future<Map<String, dynamic>> markPremiumConversationRead(
+    int conversationId,
+  ) async {
+    final headers = await _getHeaders();
+    try {
+      final response = await _authRequest(
+        (client) => client.post(
+          Uri.parse('$baseUrl/premium/conversations/$conversationId/read'),
+          headers: headers,
+        ),
+        timeout: const Duration(seconds: 6),
+      );
+      final data = _decodeMapResponse(response);
+      if (response.statusCode == 200) {
+        data['success'] ??= true;
+        return data;
+      }
+      data['success'] = false;
+      data['status_code'] = response.statusCode;
+      return data;
+    } catch (e) {
+      debugPrint('POST /premium/conversations/$conversationId/read failed: $e');
+      return const {'success': false};
+    }
+  }
+
+  Future<String?> authenticateBroadcastChannel({
+    required String authEndpoint,
+    required String socketId,
+    required String channelName,
+  }) async {
+    final headers = await _getHeaders();
+    final targetUrl = resolveApiMediaUrl(
+      authEndpoint.isEmpty ? '/api/broadcasting/auth' : authEndpoint,
+    );
+    if (targetUrl.isEmpty) return null;
+    try {
+      final response = await _authRequest(
+        (client) => client.post(
+          Uri.parse(targetUrl),
+          headers: headers,
+          body: jsonEncode({
+            'socket_id': socketId,
+            'channel_name': channelName,
+          }),
+        ),
+        timeout: const Duration(seconds: 8),
+      );
+      if (response.statusCode == 200) {
+        final data = _decodeMapResponse(response);
+        final auth = data['auth']?.toString();
+        if (auth != null && auth.isNotEmpty) return auth;
+      }
+    } catch (e) {
+      debugPrint('Broadcast channel auth failed for $channelName: $e');
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> getAiAssistant() async {

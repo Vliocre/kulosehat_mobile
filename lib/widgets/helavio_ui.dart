@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/helavio_theme.dart';
+import 'helavio_shared_transition.dart';
 
 const helavioTeal = HelavioColors.teal;
 String helavioAsset(String name, [String extension = 'svg']) =>
@@ -476,34 +477,37 @@ class _HelavioHomeNavigationState extends State<HelavioHomeNavigation>
       button: true,
       label: 'Alice AI',
       selected: widget.currentIndex == 2,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        elevation: 6,
-        shadowColor: HelavioColors.tealDark.withValues(alpha: 0.35),
-        child: InkWell(
-          key: const ValueKey('helavio-nav-2'),
-          onTap: () => widget.onTap(2),
-          customBorder: const CircleBorder(),
-          child: Ink(
-            width: _aliceSize,
-            height: _aliceSize,
-            decoration: BoxDecoration(
-              gradient: HelavioColors.headerGradient,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.85),
-                width: 2,
+      child: HelavioHero(
+        tag: 'helavio-alice-orb',
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          elevation: 6,
+          shadowColor: HelavioColors.tealDark.withValues(alpha: 0.35),
+          child: InkWell(
+            key: const ValueKey('helavio-nav-2'),
+            onTap: () => widget.onTap(2),
+            customBorder: const CircleBorder(),
+            child: Ink(
+              width: _aliceSize,
+              height: _aliceSize,
+              decoration: BoxDecoration(
+                gradient: HelavioColors.headerGradient,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  width: 2,
+                ),
               ),
-            ),
-            child: Center(
-              child: SvgPicture.asset(
-                helavioAsset('mdi_face_woman'),
-                width: 27,
-                height: 27,
-                colorFilter: const ColorFilter.mode(
-                  Colors.white,
-                  BlendMode.srcIn,
+              child: Center(
+                child: SvgPicture.asset(
+                  helavioAsset('mdi_face_woman'),
+                  width: 27,
+                  height: 27,
+                  colorFilter: const ColorFilter.mode(
+                    Colors.white,
+                    BlendMode.srcIn,
+                  ),
                 ),
               ),
             ),

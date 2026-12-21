@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
 import '../theme/helavio_theme.dart';
+import '../widgets/helavio_shared_transition.dart';
 import '../widgets/helavio_ui.dart';
 import 'keluhan_screen.dart';
 import 'pesan_masuk_screen.dart';
@@ -427,22 +428,22 @@ class _AliceAiScreenState extends State<AliceAiScreen> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF09544A),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.25),
+                    HelavioHero(
+                      tag: 'helavio-alice-orb',
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF09544A),
+                          shape: BoxShape.circle,
                         ),
-                      ),
-                      padding: const EdgeInsets.all(7),
-                      child: SvgPicture.asset(
-                        helavioAsset('mdi_face_woman'),
-                        colorFilter: const ColorFilter.mode(
-                          Colors.white,
-                          BlendMode.srcIn,
+                        padding: const EdgeInsets.all(7),
+                        child: SvgPicture.asset(
+                          helavioAsset('mdi_face_woman'),
+                          colorFilter: const ColorFilter.mode(
+                            Colors.white,
+                            BlendMode.srcIn,
+                          ),
                         ),
                       ),
                     ),

@@ -3,7 +3,7 @@ description: "A new Flutter project."
 
 publish_to: 'none' 
 
-version: 1.0.0+1
+version: 1.0.4+4
 
 environment:
   sdk: ^3.9.2
@@ -24,6 +24,7 @@ dependencies:
   url_launcher: ^6.3.3
   webview_flutter: ^4.14.1
   geolocator: ^14.1.2
+  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   flutter_test:

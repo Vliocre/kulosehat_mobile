@@ -12,6 +12,7 @@ import 'screens/notifications_screen.dart';
 import 'screens/register_screen.dart';
 import 'services/notification_inbox.dart';
 import 'theme/helavio_theme.dart';
+import 'widgets/helavio_shared_transition.dart';
 import 'widgets/helavio_ui.dart';
 
 Future<void> main() async {
@@ -41,6 +42,15 @@ class MyApp extends StatelessWidget {
             brightness: Brightness.light,
           ),
           scaffoldBackgroundColor: HelavioColors.canvas,
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: HelavioSharedElementPageTransitionsBuilder(),
+              TargetPlatform.iOS: HelavioSharedElementPageTransitionsBuilder(),
+              TargetPlatform.windows: HelavioSharedElementPageTransitionsBuilder(),
+              TargetPlatform.macOS: HelavioSharedElementPageTransitionsBuilder(),
+              TargetPlatform.linux: HelavioSharedElementPageTransitionsBuilder(),
+            },
+          ),
           appBarTheme: const AppBarTheme(
             surfaceTintColor: Colors.transparent,
             foregroundColor: Colors.white,
@@ -134,20 +144,37 @@ class _RootPageState extends State<RootPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
+    final Widget activeChild;
     if (_showSplash || !auth.isInitialized) {
-      return LandingPage(
+      activeChild = LandingPage(
+        key: const ValueKey('root-splash'),
         onFinished: () {
           if (mounted && _showSplash) setState(() => _showSplash = false);
         },
       );
+    } else if (auth.token == null || auth.token!.isEmpty) {
+      activeChild = const LoginScreen(key: ValueKey('root-login'));
+    } else {
+      activeChild = const HomePage(key: ValueKey('root-home'));
     }
 
-    if (auth.token == null || auth.token!.isEmpty) {
-      return const LoginScreen();
-    }
-
-    return const HomePage();
+    return AnimatedSwitcher(
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 440),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final scale = Tween<double>(begin: 0.96, end: 1.0).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(scale: scale, child: child),
+        );
+      },
+      child: activeChild,
+    );
   }
 }
 
@@ -263,8 +290,8 @@ class _HomePageScaffoldState extends State<_HomePageScaffold> {
           children: [
             NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
-              child: IndexedStack(
-                index: _notificationsOpen ? 4 : _currentIndex,
+              child: HelavioSharedTabSwitcher(
+                currentIndex: _notificationsOpen ? 4 : _currentIndex,
                 children: _pages,
               ),
             ),

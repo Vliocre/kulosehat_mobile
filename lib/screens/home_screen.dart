@@ -8,6 +8,7 @@ import '../widgets/helavio_ui.dart';
 import '../widgets/helavio_feature_icon.dart';
 import '../widgets/helavio_home_skeleton.dart';
 import '../widgets/helavio_customer_service.dart';
+import '../widgets/helavio_shared_transition.dart';
 import 'alice_ai_screen.dart';
 import 'article_detail_screen.dart';
 import 'atur_fitur_screen.dart';
@@ -174,6 +175,12 @@ class _HomeScreenState extends State<HomeScreen> {
     MaterialPageRoute<void>(builder: (_) => ExploreScreen(initialQuery: query)),
   );
 
+  String _articleHeroTag(int index) {
+    final data = _articles[index];
+    final idKey = data.id?.toString() ?? data.title;
+    return 'home-article-$index-$idKey';
+  }
+
   void _openArticle(int index) {
     if (index >= _articles.length) return;
     final data = _articles[index];
@@ -181,6 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       MaterialPageRoute<void>(
         builder: (_) => ArticleDetailScreen(
+          articleId: data.id,
           title: data.title,
           imageUrl: data.imageUrl,
           category: data.category,
@@ -188,6 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
           content: data.content,
           author: data.author,
           publishedAt: data.publishedAt,
+          heroTag: _articleHeroTag(index),
         ),
       ),
     );
@@ -776,9 +785,12 @@ class _HomeScreenState extends State<HomeScreen> {
             44,
             349,
             151,
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: _image(0),
+            HelavioHero(
+              tag: _articleHeroTag(0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: _image(0),
+              ),
             ),
           ),
         if (_articles.isNotEmpty)
@@ -904,9 +916,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: _image(index),
+              child: HelavioHero(
+                tag: _articleHeroTag(index),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: _image(index),
+                ),
               ),
             ),
           ),
