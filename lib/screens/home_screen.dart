@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../models/health_article.dart';
@@ -20,6 +21,7 @@ class HomeScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? loadArticles;
   final Future<Map<String, dynamic>?> Function()? loadUser;
   final Future<List<DoctorOption>> Function()? loadDoctors;
+  final Future<Map<String, dynamic>> Function()? loadAliceUsage;
   final String? greeting;
   final VoidCallback? onNotifications;
   final int unreadNotifications;
@@ -28,6 +30,7 @@ class HomeScreen extends StatefulWidget {
     this.loadArticles,
     this.loadUser,
     this.loadDoctors,
+    this.loadAliceUsage,
     this.greeting,
     this.onNotifications,
     this.unreadNotifications = 0,
@@ -46,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
     AturFiturScreen.defaultFavorites,
   );
   Map<String, dynamic>? _user;
+  Map<String, dynamic>? _aliceUsage;
   bool _loading = true;
   bool _failed = false;
   bool _userLoading = true;
@@ -76,9 +80,12 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
     try {
-      // Account, favorites, doctors, and articles resolve independently.
+      // Account, favorites, doctors, AI usage, and articles resolve independently.
       _loadFavorites();
       _loadAccount();
+      if (widget.loadAliceUsage != null || widget.loadArticles == null) {
+        _loadAliceUsage();
+      }
       if (widget.loadDoctors != null || widget.loadArticles == null) {
         _loadDoctors();
       }
@@ -124,6 +131,27 @@ class _HomeScreenState extends State<HomeScreen> {
       // Keep cached account data, or the existing unavailable-value dashes.
     } finally {
       if (mounted) setState(() => _userLoading = false);
+    }
+  }
+
+  Future<void> _loadAliceUsage() async {
+    try {
+      final usage =
+          await (widget.loadAliceUsage?.call() ?? _api.getAliceUsage()).timeout(
+            const Duration(seconds: 6),
+          );
+      if (mounted && usage.isNotEmpty) {
+        setState(() => _aliceUsage = usage);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openAliceFromUsageCard() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AliceAiScreen()),
+    );
+    if (mounted) {
+      _loadAliceUsage();
     }
   }
 
@@ -423,8 +451,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ? 'Selamat sore,'
             : 'Selamat malam,');
     final name = _string(_user?['name'] ?? _user?['fullname'], 'Pengguna');
-    // No fabricated token balance while the token API is unavailable.
-    final tokens = _string(_user?['token_balance'], '-');
     const slotXs = [56.0, 139.0, 222.0, 305.0];
     final shortcuts = List.generate(4, (i) {
       final id = i < _favoriteFeatures.length
@@ -537,50 +563,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        _box(38, 81, 324, 99, helavioTeal, 11),
-        _text('Saldo dimiliki', 51, 93, 130, 12, 9, color: Colors.white),
-        if (!_userLoading)
-          _text(
-            _string(_user?['balance_display'], '—'),
-            51,
-            111,
-            200,
-            20,
-            15,
-            color: Colors.white,
-            weight: FontWeight.w800,
-          ),
-        _text(
-          'Sisa token : ${_userLoading ? '' : tokens}',
-          267,
-          93,
-          88,
-          14,
-          10,
-          color: Colors.white,
-          weight: FontWeight.w600,
-        ),
-        _asset('line9', 51, 140.5, 293, 1),
-        if (_userLoading)
-          helavioAt(38, 81, 324, 53, const HelavioHomeSkeleton(balance: true)),
-        _text(
-          'Informasi rekening',
-          51,
-          149,
-          200,
-          14,
-          10,
-          color: Colors.white,
-          weight: FontWeight.w600,
-        ),
-        _asset('vector3', 337.5, 151.5, 7.00003, 10.0001),
-        _tap(
-          'Informasi rekening',
+        helavioAt(
           38,
-          141,
+          81,
           324,
-          39,
-          () => showHelavioUnavailable(context, 'Informasi rekening'),
+          99,
+          _buildAliceUsageCard(),
         ),
         for (final item in shortcuts) ...[
           helavioAt(
@@ -730,9 +718,8 @@ class _HomeScreenState extends State<HomeScreen> {
           335,
           101,
           38,
-          const Color(0x57178072),
+          const Color(0xFFE3F2EF),
           45,
-          border: Border.all(color: helavioTeal),
         ),
         _asset('ellipse39', 288, 344, 20, 20),
         _asset('mdi_book_edit1', 292, 348, 12, 12),
@@ -1262,6 +1249,220 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAliceUsageCard() {
+    final isPremium =
+        _aliceUsage?['is_premium'] == true ||
+        context.watch<AuthProvider?>()?.isPremium == true;
+    final planLabel = (_aliceUsage?['plan_label']?.toString().trim().isNotEmpty == true)
+        ? _aliceUsage!['plan_label'].toString()
+        : (isPremium ? 'Helavio Plus' : 'Gratis');
+
+    final w5 = _aliceUsage?['window_5h'] is Map
+        ? Map<String, dynamic>.from(_aliceUsage!['window_5h'] as Map)
+        : <String, dynamic>{};
+    final wk = _aliceUsage?['weekly'] is Map
+        ? Map<String, dynamic>.from(_aliceUsage!['weekly'] as Map)
+        : <String, dynamic>{};
+
+    final default5hLimit = isPremium ? 60 : 15;
+    final defaultWeeklyLimit = isPremium ? 350 : 80;
+
+    final rem5h = (w5['remaining'] as num?)?.toInt() ?? default5hLimit;
+    final lim5h = (w5['limit'] as num?)?.toInt() ?? default5hLimit;
+    final pct5h = (w5['percent_remaining'] as num?)?.toInt() ?? 100;
+    final reset5h = (w5['reset_label'] ?? 'Siap dipakai').toString();
+
+    final remWk = (wk['remaining'] as num?)?.toInt() ?? defaultWeeklyLimit;
+    final limWk = (wk['limit'] as num?)?.toInt() ?? defaultWeeklyLimit;
+    final pctWk = (wk['percent_remaining'] as num?)?.toInt() ?? 100;
+    final resetWk = (wk['reset_label'] ?? 'Kuota penuh').toString();
+
+    return Material(
+      key: const ValueKey('home-alice-usage-card'),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
+        onTap: _openAliceFromUsageCard,
+        borderRadius: BorderRadius.circular(13),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF0A5E52), Color(0xFF0F796B)],
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      shape: BoxShape.circle,
+                    ),
+                    padding: const EdgeInsets.all(3.5),
+                    child: SvgPicture.asset(
+                      helavioAsset('mdi_face_woman'),
+                      colorFilter: const ColorFilter.mode(
+                        Colors.white,
+                        BlendMode.srcIn,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  const Expanded(
+                    child: Text(
+                      'Kuota Alice AI',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      planLabel,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 14,
+                    color: Colors.white.withValues(alpha: 0.85),
+                  ),
+                ],
+              ),
+              if (_userLoading && _aliceUsage == null)
+                const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: SizedBox.expand(
+                      child: HelavioHomeSkeleton(balance: true),
+                    ),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildUsageMeter(
+                        label: 'Sesi 5 Jam',
+                        percent: pct5h,
+                        detail: '$rem5h/$lim5h · $reset5h',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildUsageMeter(
+                        label: 'Mingguan',
+                        percent: pctWk,
+                        detail: '$remWk/$limWk · $resetWk',
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUsageMeter({
+    required String label,
+    required int percent,
+    required String detail,
+  }) {
+    final clamped = percent.clamp(0, 100);
+    final barColor = clamped <= 15
+        ? const Color(0xFFFCA5A5)
+        : (clamped <= 35 ? const Color(0xFFFDE68A) : const Color(0xFF99F6E4));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 8.8,
+                fontWeight: FontWeight.w600,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
+            ),
+            Text(
+              '$clamped%',
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: SizedBox(
+            height: 5.5,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: Colors.white.withValues(alpha: 0.20)),
+                FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: clamped / 100.0,
+                  child: ColoredBox(color: barColor),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          detail,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 7.8,
+            fontWeight: FontWeight.w500,
+            color: Colors.white.withValues(alpha: 0.78),
+          ),
+        ),
+      ],
     );
   }
 

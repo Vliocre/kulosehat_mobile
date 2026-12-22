@@ -1059,6 +1059,29 @@ class ApiService {
     return null;
   }
 
+  Future<Map<String, dynamic>> getAliceUsage() async {
+    final headers = await _getHeaders();
+    if (!headers.containsKey('Authorization')) return {};
+    try {
+      final response = await _authRequest(
+        (client) => client.get(
+          Uri.parse('$baseUrl/ai-assistant/usage'),
+          headers: headers,
+        ),
+        timeout: const Duration(seconds: 6),
+      );
+      if (response.statusCode == 200) {
+        final data = _decodeMapResponse(response);
+        if (data['data'] is Map) {
+          return Map<String, dynamic>.from(data['data'] as Map);
+        }
+      }
+    } catch (e) {
+      debugPrint('GET /ai-assistant/usage failed: $e');
+    }
+    return {};
+  }
+
   Future<Map<String, dynamic>> getAiAssistant() async {
     final headers = await _getHeaders();
     final response = await _authRequest(

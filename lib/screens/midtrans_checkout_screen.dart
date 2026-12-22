@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -7,11 +8,11 @@ import '../services/api_service.dart';
 import '../theme/helavio_theme.dart';
 
 class _PaymentBadge {
-  const _PaymentBadge(this.label, this.bg, this.fg);
+  const _PaymentBadge(this.label, this.logoAsset, {this.logoHeight = 14});
 
   final String label;
-  final Color bg;
-  final Color fg;
+  final String logoAsset;
+  final double logoHeight;
 }
 
 class _PaymentOption {
@@ -19,12 +20,16 @@ class _PaymentOption {
     required this.id,
     required this.label,
     required this.subtitle,
+    this.logoAsset,
+    this.logoHeight = 18,
     this.accentColor,
   });
 
   final String id;
   final String label;
   final String subtitle;
+  final String? logoAsset;
+  final double logoHeight;
   final Color? accentColor;
 }
 
@@ -83,27 +88,37 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'E-Wallet',
       subtitle: 'Bayar instan lewat dompet digital',
       badges: [
-        _PaymentBadge('GoPay', Color(0xFFE6F7FC), Color(0xFF0086A8)),
-        _PaymentBadge('QRIS', Color(0xFFEBF0EF), Color(0xFF0F2623)),
-        _PaymentBadge('ShopeePay', Color(0xFFFFF0EC), Color(0xFFC93B1D)),
+        _PaymentBadge('GoPay', 'assets/payments/gopay.webp', logoHeight: 14),
+        _PaymentBadge('QRIS', 'assets/payments/qris.svg', logoHeight: 13),
+        _PaymentBadge(
+          'ShopeePay',
+          'assets/payments/shopeepay.svg',
+          logoHeight: 15,
+        ),
       ],
       options: [
         _PaymentOption(
           id: 'qris',
           label: 'QRIS',
           subtitle: 'Scan instan',
+          logoAsset: 'assets/payments/qris.svg',
+          logoHeight: 16,
           accentColor: Color(0xFF0B6357),
         ),
         _PaymentOption(
           id: 'gopay',
           label: 'GoPay',
           subtitle: 'Bayar instan',
+          logoAsset: 'assets/payments/gopay.webp',
+          logoHeight: 17,
           accentColor: Color(0xFF00AED6),
         ),
         _PaymentOption(
           id: 'shopeepay',
           label: 'ShopeePay',
           subtitle: 'Bayar instan',
+          logoAsset: 'assets/payments/shopeepay.svg',
+          logoHeight: 17,
           accentColor: Color(0xFFEE4D2D),
         ),
       ],
@@ -113,33 +128,41 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'Transfer Bank',
       subtitle: 'Virtual Account',
       badges: [
-        _PaymentBadge('BCA', Color(0xFFEBF4FF), Color(0xFF00529C)),
-        _PaymentBadge('BNI', Color(0xFFFFF3E8), Color(0xFFC2410C)),
-        _PaymentBadge('Mandiri', Color(0xFFEDF4FF), Color(0xFF003A70)),
+        _PaymentBadge('BCA', 'assets/payments/bca.svg', logoHeight: 14),
+        _PaymentBadge('BNI', 'assets/payments/bni.svg', logoHeight: 13),
+        _PaymentBadge('Mandiri', 'assets/payments/mandiri.svg', logoHeight: 15),
       ],
       options: [
         _PaymentOption(
           id: 'bca_va',
           label: 'BCA',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/bca.svg',
+          logoHeight: 17,
           accentColor: Color(0xFF00529C),
         ),
         _PaymentOption(
           id: 'bni_va',
           label: 'BNI',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/bni.svg',
+          logoHeight: 15,
           accentColor: Color(0xFFC2410C),
         ),
         _PaymentOption(
           id: 'mandiri_va',
           label: 'Mandiri',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/mandiri.svg',
+          logoHeight: 18,
           accentColor: Color(0xFF003A70),
         ),
         _PaymentOption(
           id: 'bri_va',
           label: 'BRI',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/bri.svg',
+          logoHeight: 15,
           accentColor: Color(0xFF00529C),
         ),
       ],
@@ -149,15 +172,21 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'Kartu Pembayaran',
       subtitle: 'Kredit & debit online',
       badges: [
-        _PaymentBadge('VISA', Color(0xFFEEF0FF), Color(0xFF1A1F71)),
-        _PaymentBadge('MC', Color(0xFFFFF4E5), Color(0xFFB45309)),
-        _PaymentBadge('JCB', Color(0xFFE8F7EE), Color(0xFF0F5132)),
+        _PaymentBadge('VISA', 'assets/payments/visa.svg', logoHeight: 13),
+        _PaymentBadge(
+          'Mastercard',
+          'assets/payments/mastercard.svg',
+          logoHeight: 16,
+        ),
+        _PaymentBadge('JCB', 'assets/payments/jcb.svg', logoHeight: 16),
       ],
       options: [
         _PaymentOption(
           id: 'credit_card',
           label: 'Visa / Mastercard / JCB',
           subtitle: 'Pembayaran kartu online 3DS',
+          logoAsset: 'assets/payments/visa.svg',
+          logoHeight: 16,
           accentColor: Color(0xFF1A1F71),
         ),
       ],
@@ -167,20 +196,32 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'Gerai Retail',
       subtitle: 'Bayar tunai di kasir',
       badges: [
-        _PaymentBadge('Alfamart', Color(0xFFFEECEC), Color(0xFFB91C1C)),
-        _PaymentBadge('Indomaret', Color(0xFFEBF2FF), Color(0xFF1D4ED8)),
+        _PaymentBadge(
+          'Alfamart',
+          'assets/payments/alfamart.png',
+          logoHeight: 16,
+        ),
+        _PaymentBadge(
+          'Indomaret',
+          'assets/payments/indomaret.png',
+          logoHeight: 16,
+        ),
       ],
       options: [
         _PaymentOption(
           id: 'alfamart',
           label: 'Alfamart',
           subtitle: 'Kode bayar kasir',
+          logoAsset: 'assets/payments/alfamart.png',
+          logoHeight: 18,
           accentColor: Color(0xFFB91C1C),
         ),
         _PaymentOption(
           id: 'indomaret',
           label: 'Indomaret',
           subtitle: 'Kode bayar kasir',
+          logoAsset: 'assets/payments/indomaret.png',
+          logoHeight: 18,
           accentColor: Color(0xFF1D4ED8),
         ),
       ],
@@ -190,20 +231,24 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'Cicilan Tanpa Kartu',
       subtitle: 'PayLater fleksibel',
       badges: [
-        _PaymentBadge('Akulaku', Color(0xFFFEF2F2), Color(0xFFB91C1C)),
-        _PaymentBadge('Kredivo', Color(0xFFE0F2FE), Color(0xFF0369A1)),
+        _PaymentBadge('Akulaku', 'assets/payments/akulaku.svg', logoHeight: 16),
+        _PaymentBadge('Kredivo', 'assets/payments/kredivo.svg', logoHeight: 16),
       ],
       options: [
         _PaymentOption(
           id: 'akulaku',
           label: 'Akulaku PayLater',
           subtitle: 'Cicilan fleksibel',
+          logoAsset: 'assets/payments/akulaku.svg',
+          logoHeight: 18,
           accentColor: Color(0xFFB91C1C),
         ),
         _PaymentOption(
           id: 'kredivo',
           label: 'Kredivo',
           subtitle: 'Bayar 30 hari / cicil',
+          logoAsset: 'assets/payments/kredivo.svg',
+          logoHeight: 18,
           accentColor: Color(0xFF0369A1),
         ),
       ],
@@ -213,20 +258,24 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       title: 'Bank & Dompet Lainnya',
       subtitle: 'Permata, BSI',
       badges: [
-        _PaymentBadge('Permata', Color(0xFFEEF5F3), Color(0xFF0B6357)),
-        _PaymentBadge('BSI', Color(0xFFE8F7EE), Color(0xFF0F5132)),
+        _PaymentBadge('Permata', 'assets/payments/permata.svg', logoHeight: 15),
+        _PaymentBadge('BSI', 'assets/payments/bsi.svg', logoHeight: 15),
       ],
       options: [
         _PaymentOption(
           id: 'permata_va',
           label: 'Permata VA',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/permata.svg',
+          logoHeight: 17,
           accentColor: Color(0xFF0B6357),
         ),
         _PaymentOption(
           id: 'bsi_va',
           label: 'BSI VA',
           subtitle: 'Virtual Account',
+          logoAsset: 'assets/payments/bsi.svg',
+          logoHeight: 17,
           accentColor: Color(0xFF0F5132),
         ),
       ],
@@ -607,7 +656,6 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: HelavioColors.border),
                     boxShadow: HelavioColors.cardShadow,
                   ),
                   child: Column(
@@ -663,15 +711,13 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                 ),
                 if (_orderId.isNotEmpty && !_isPaid) ...[
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
+                  FilledButton.icon(
                     key: const ValueKey('payment-check-status-button'),
                     onPressed: _checkingStatus ? null : _refreshPaymentStatus,
-                    style: OutlinedButton.styleFrom(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: HelavioColors.softTint,
                       foregroundColor: HelavioColors.tealDark,
-                      side: const BorderSide(
-                        color: HelavioColors.teal,
-                        width: 1.4,
-                      ),
+                      elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -812,6 +858,38 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
     );
   }
 
+  Widget _buildLogoWidget(
+    String assetPath,
+    String fallbackLabel, {
+    required double height,
+    double maxWidth = 54,
+  }) {
+    final fallback = Text(
+      fallbackLabel,
+      style: const TextStyle(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w800,
+        color: HelavioColors.ink,
+      ),
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: height + 4),
+      child: assetPath.endsWith('.svg')
+          ? SvgPicture.asset(
+              assetPath,
+              height: height,
+              fit: BoxFit.contain,
+              placeholderBuilder: (_) => fallback,
+            )
+          : Image.asset(
+              assetPath,
+              height: height,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+    );
+  }
+
   Widget _buildGroupTile(_PaymentGroup group) {
     final isSelected = _selectedGroupId == group.id;
 
@@ -820,16 +898,13 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFF4FAF8) : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          border: isSelected
-              ? Border.all(color: HelavioColors.tealDark, width: 1.5)
-              : null,
+          color: isSelected ? const Color(0xFFEDF6F4) : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
         ),
         child: InkWell(
           key: ValueKey('payment-group-${group.id}'),
           onTap: () => _selectGroup(group),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: isSelected ? 12 : 16,
@@ -881,21 +956,23 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                       children: [
                         for (final badge in group.badges)
                           Container(
+                            height: 26,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: badge.bg,
-                              borderRadius: BorderRadius.circular(6),
+                              color: isSelected
+                                  ? Colors.white
+                                  : const Color(0xFFF4F8F7),
+                              borderRadius: BorderRadius.circular(7),
                             ),
-                            child: Text(
+                            alignment: Alignment.center,
+                            child: _buildLogoWidget(
+                              badge.logoAsset,
                               badge.label,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: badge.fg,
-                              ),
+                              height: badge.logoHeight,
+                              maxWidth: 46,
                             ),
                           ),
                       ],
@@ -927,40 +1004,42 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
     return InkWell(
       key: ValueKey('payment-option-${option.id}'),
       onTap: () => setState(() => _selectedOptionId = option.id),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? HelavioColors.tealDark : const Color(0xFFD5E5E0),
-            width: active ? 1.6 : 1,
-          ),
+          color: active ? HelavioColors.tealDark : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: HelavioColors.ink.withValues(alpha: active ? 0.10 : 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (active)
-              const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  size: 16,
-                  color: HelavioColors.tealDark,
-                ),
-              )
-            else if (option.accentColor != null)
+            if (option.logoAsset != null) ...[
               Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(right: 7),
+                height: 28,
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                 decoration: BoxDecoration(
-                  color: option.accentColor,
-                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: _buildLogoWidget(
+                  option.logoAsset!,
+                  option.label,
+                  height: option.logoHeight,
+                  maxWidth: 58,
                 ),
               ),
+              const SizedBox(width: 9),
+            ],
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -969,19 +1048,29 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                   option.label,
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                    color: active ? HelavioColors.tealDark : HelavioColors.ink,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.white : HelavioColors.ink,
                   ),
                 ),
                 Text(
                   option.subtitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
-                    color: HelavioColors.muted,
+                    color: active
+                        ? Colors.white.withValues(alpha: 0.82)
+                        : HelavioColors.muted,
                   ),
                 ),
               ],
             ),
+            if (active) ...[
+              const SizedBox(width: 7),
+              const Icon(
+                Icons.check_circle_rounded,
+                size: 16,
+                color: Colors.white,
+              ),
+            ],
           ],
         ),
       ),

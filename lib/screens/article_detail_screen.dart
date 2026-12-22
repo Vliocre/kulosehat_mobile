@@ -341,18 +341,28 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                         ),
                       ),
                     ),
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: -1,
+                      height: 24,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(28),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
             SliverToBoxAdapter(
               child: Container(
-                transform: Matrix4.translationValues(0, -22, 0),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                padding: const EdgeInsets.fromLTRB(22, 24, 22, 28),
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

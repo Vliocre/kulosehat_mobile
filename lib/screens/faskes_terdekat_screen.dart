@@ -270,20 +270,54 @@ class _FaskesTerdekatScreenState extends State<FaskesTerdekatScreen> {
     double lat,
     double lng,
   ) async {
+    // Run fast Photon (Komoot OSM) and a bounded Overpass attempt in parallel
+    // so slow/rate-limited Overpass nodes never stall or error out the map.
+    final results = await Future.wait([
+      _fetchPhotonFacilities(lat, lng),
+      _fetchOverpassDirect(lat, lng),
+    ]);
+
+    final photonItems = results[0];
+    final overpassItems = results[1];
+
+    final merged = <_ParsedFacility>[...overpassItems, ...photonItems];
+    if (merged.isEmpty) {
+      merged.addAll(await _fetchNominatimFacilities(lat, lng));
+    }
+
+    if (merged.isEmpty) {
+      throw Exception('Tidak ada data fasilitas kesehatan dari OpenStreetMap.');
+    }
+
+    final seen = <String>{};
+    final deduped = <_ParsedFacility>[];
+    for (final item in merged) {
+      final key =
+          '${item.name.toLowerCase()}_${item.lat.toStringAsFixed(3)}_${item.lng.toStringAsFixed(3)}';
+      if (seen.add(key)) {
+        deduped.add(item);
+      }
+    }
+
+    deduped.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+    return _normalizeFacilityList(deduped.take(35).toList());
+  }
+
+  Future<List<_ParsedFacility>> _fetchOverpassDirect(
+    double lat,
+    double lng,
+  ) async {
     final query = '''
-[out:json][timeout:18];
+[out:json][timeout:6];
 (
-  node["amenity"~"hospital|clinic|pharmacy"](around:9000,$lat,$lng);
-  way["amenity"~"hospital|clinic|pharmacy"](around:9000,$lat,$lng);
-  relation["amenity"~"hospital|clinic|pharmacy"](around:9000,$lat,$lng);
+  node["amenity"~"hospital|clinic|pharmacy"](around:15000,$lat,$lng);
+  way["amenity"~"hospital|clinic|pharmacy"](around:15000,$lat,$lng);
 );
-out center 60;
+out center 40;
 ''';
 
     http.Response? successResponse;
-    Object? lastError;
-
-    for (final endpoint in _overpassEndpoints) {
+    for (final endpoint in _overpassEndpoints.take(1)) {
       try {
         final response = await _httpClient
             .post(
@@ -294,27 +328,20 @@ out center 60;
               },
               body: {'data': query},
             )
-            .timeout(const Duration(seconds: 9));
+            .timeout(const Duration(seconds: 5));
         if (response.statusCode == 200) {
           successResponse = response;
           break;
         }
-        lastError = Exception('Overpass HTTP ${response.statusCode}');
-      } catch (e) {
-        lastError = e;
-      }
+      } catch (_) {}
     }
 
-    if (successResponse == null) {
-      final fallback = await _fetchPhotonFacilities(lat, lng);
-      if (fallback.isNotEmpty) return fallback;
-      throw lastError ?? Exception('Overpass request failed');
-    }
+    if (successResponse == null) return const [];
 
     final decoded = jsonDecode(successResponse.body);
-    if (decoded is! Map<String, dynamic>) return [];
+    if (decoded is! Map<String, dynamic>) return const [];
     final elements = decoded['elements'];
-    if (elements is! List) return [];
+    if (elements is! List) return const [];
 
     final rawList = <_ParsedFacility>[];
     final seen = <String>{};
@@ -441,104 +468,179 @@ out center 60;
       );
     }
 
-    rawList.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-    final limited = rawList.take(35).toList();
-    if (limited.isEmpty) {
-      return _fetchPhotonFacilities(lat, lng);
-    }
-
-    return _normalizeFacilityList(limited);
+    return rawList;
   }
 
-  Future<List<HealthFacility>> _fetchPhotonFacilities(
+  Future<List<_ParsedFacility>> _fetchPhotonFacilities(
     double lat,
     double lng,
   ) async {
     const searches = [
       ('rumah sakit', 'Rumah Sakit'),
+      ('puskesmas', 'Klinik'),
       ('klinik', 'Klinik'),
       ('apotek', 'Apotek'),
     ];
     final rawList = <_ParsedFacility>[];
-    final seen = <String>{};
 
-    for (final (keyword, defaultCategory) in searches) {
+    await Future.wait(
+      searches.map((entry) async {
+        final (keyword, defaultCategory) = entry;
+        try {
+          final uri = Uri.https('photon.komoot.io', '/api/', {
+            'q': keyword,
+            'lat': lat.toStringAsFixed(5),
+            'lon': lng.toStringAsFixed(5),
+            'limit': '10',
+          });
+          final response = await _httpClient
+              .get(
+                uri,
+                headers: const {
+                  'Accept': 'application/json',
+                  'User-Agent':
+                      'HelavioKuloSehatMobile/1.0 (https://helavio.my.id)',
+                },
+              )
+              .timeout(const Duration(seconds: 7));
+          if (response.statusCode != 200) return;
+
+          final decoded = jsonDecode(response.body);
+          final features = decoded is Map ? decoded['features'] : null;
+          if (features is! List) return;
+
+          for (final feat in features) {
+            if (feat is! Map) continue;
+            final props = feat['properties'] is Map
+                ? Map<String, dynamic>.from(feat['properties'] as Map)
+                : <String, dynamic>{};
+            final geom = feat['geometry'] is Map
+                ? Map<String, dynamic>.from(feat['geometry'] as Map)
+                : <String, dynamic>{};
+            final coords = geom['coordinates'] is List
+                ? geom['coordinates'] as List
+                : const [];
+            if (coords.length < 2) continue;
+
+            final fLng = _toDouble(coords[0]);
+            final fLat = _toDouble(coords[1]);
+            if (fLat == null || fLng == null) continue;
+
+            final distanceKm = _haversineKm(lat, lng, fLat, fLng);
+            if (distanceKm > 80) continue;
+
+            final name = (props['name'] ?? '').toString().trim();
+            if (name.isEmpty) continue;
+
+            final osmValue = (props['osm_value'] ?? '').toString().toLowerCase();
+            final category = switch (osmValue) {
+              'hospital' => 'Rumah Sakit',
+              'clinic' => 'Klinik',
+              'pharmacy' => 'Apotek',
+              _ => defaultCategory,
+            };
+
+            final roundedKm = double.parse(distanceKm.toStringAsFixed(1));
+            final etaMinutes = math.max(2, (distanceKm / 0.42).round());
+            final hasIgd = category == 'Rumah Sakit';
+            final addrParts = [
+              (props['street'] ?? '').toString().trim(),
+              (props['district'] ?? '').toString().trim(),
+              (props['city'] ?? props['county'] ?? '').toString().trim(),
+            ].where((e) => e.isNotEmpty).toList();
+
+            rawList.add(
+              _ParsedFacility(
+                id: 'photon-${props['osm_id'] ?? rawList.length}-${fLat.toStringAsFixed(4)}',
+                name: name,
+                category: category,
+                address: addrParts.isNotEmpty
+                    ? addrParts.join(', ')
+                    : 'Koordinat ${fLat.toStringAsFixed(4)}, ${fLng.toStringAsFixed(4)}',
+                distanceKm: roundedKm,
+                etaMinutes: etaMinutes,
+                openLabel: category,
+                hasIgd: hasIgd,
+                statusLabel: hasIgd ? 'Ada IGD' : category,
+                phone: '',
+                services: hasIgd
+                    ? const ['IGD / Darurat', 'Rawat Jalan']
+                    : [category],
+                hoursText: 'Jam operasional belum tercatat di OpenStreetMap',
+                lat: fLat,
+                lng: fLng,
+                website: '',
+              ),
+            );
+          }
+        } catch (_) {}
+      }),
+    );
+
+    return rawList;
+  }
+
+  Future<List<_ParsedFacility>> _fetchNominatimFacilities(
+    double lat,
+    double lng,
+  ) async {
+    const delta = 0.55;
+    final viewbox =
+        '${(lng - delta).toStringAsFixed(4)},${(lat + delta).toStringAsFixed(4)},${(lng + delta).toStringAsFixed(4)},${(lat - delta).toStringAsFixed(4)}';
+    final rawList = <_ParsedFacility>[];
+    const queries = [
+      ('rumah sakit', 'Rumah Sakit'),
+      ('klinik', 'Klinik'),
+      ('apotek', 'Apotek'),
+    ];
+
+    for (final (term, category) in queries) {
       try {
-        final uri = Uri.https('photon.komoot.io', '/api/', {
-          'q': keyword,
-          'lat': lat.toStringAsFixed(5),
-          'lon': lng.toStringAsFixed(5),
-          'limit': '12',
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+          'q': term,
+          'format': 'json',
+          'limit': '8',
+          'viewbox': viewbox,
+          'bounded': '1',
         });
         final response = await _httpClient
             .get(
               uri,
               headers: const {
                 'Accept': 'application/json',
-                'User-Agent': 'HelavioKuloSehatMobile/1.0 (https://helavio.my.id)',
+                'User-Agent':
+                    'HelavioKuloSehatMobile/1.0 (support@helavio.my.id)',
               },
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 7));
         if (response.statusCode != 200) continue;
-
         final decoded = jsonDecode(response.body);
-        final features = decoded is Map ? decoded['features'] : null;
-        if (features is! List) continue;
+        if (decoded is! List) continue;
 
-        for (final feat in features) {
-          if (feat is! Map) continue;
-          final props = feat['properties'] is Map
-              ? Map<String, dynamic>.from(feat['properties'] as Map)
-              : <String, dynamic>{};
-          final geom = feat['geometry'] is Map
-              ? Map<String, dynamic>.from(feat['geometry'] as Map)
-              : <String, dynamic>{};
-          final coords = geom['coordinates'] is List
-              ? geom['coordinates'] as List
-              : const [];
-          if (coords.length < 2) continue;
-
-          final fLng = _toDouble(coords[0]);
-          final fLat = _toDouble(coords[1]);
+        for (final row in decoded) {
+          if (row is! Map) continue;
+          final fLat = _toDouble(row['lat']);
+          final fLng = _toDouble(row['lon']);
           if (fLat == null || fLng == null) continue;
-
           final distanceKm = _haversineKm(lat, lng, fLat, fLng);
-          if (distanceKm > 35) continue;
-
-          final name = (props['name'] ?? '').toString().trim();
+          if (distanceKm > 80) continue;
+          final display = (row['display_name'] ?? '').toString().trim();
+          final name = (row['name'] ?? '').toString().trim().isNotEmpty
+              ? row['name'].toString().trim()
+              : display.split(',').first.trim();
           if (name.isEmpty) continue;
 
-          final dedupeKey =
-              '${name.toLowerCase()}_${fLat.toStringAsFixed(3)}_${fLng.toStringAsFixed(3)}';
-          if (!seen.add(dedupeKey)) continue;
-
-          final osmValue = (props['osm_value'] ?? '').toString().toLowerCase();
-          final category = switch (osmValue) {
-            'hospital' => 'Rumah Sakit',
-            'clinic' => 'Klinik',
-            'pharmacy' => 'Apotek',
-            _ => defaultCategory,
-          };
-
-          final roundedKm = double.parse(distanceKm.toStringAsFixed(1));
-          final etaMinutes = math.max(2, (distanceKm / 0.42).round());
           final hasIgd = category == 'Rumah Sakit';
-          final addrParts = [
-            (props['street'] ?? '').toString().trim(),
-            (props['district'] ?? '').toString().trim(),
-            (props['city'] ?? props['county'] ?? '').toString().trim(),
-          ].where((e) => e.isNotEmpty).toList();
-
           rawList.add(
             _ParsedFacility(
-              id: 'photon-${props['osm_id'] ?? rawList.length}',
+              id: 'nom-${row['place_id'] ?? rawList.length}',
               name: name,
               category: category,
-              address: addrParts.isNotEmpty
-                  ? addrParts.join(', ')
+              address: display.isNotEmpty
+                  ? display
                   : 'Koordinat ${fLat.toStringAsFixed(4)}, ${fLng.toStringAsFixed(4)}',
-              distanceKm: roundedKm,
-              etaMinutes: etaMinutes,
+              distanceKm: double.parse(distanceKm.toStringAsFixed(1)),
+              etaMinutes: math.max(2, (distanceKm / 0.42).round()),
               openLabel: category,
               hasIgd: hasIgd,
               statusLabel: hasIgd ? 'Ada IGD' : category,
@@ -556,8 +658,7 @@ out center 60;
       } catch (_) {}
     }
 
-    rawList.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-    return _normalizeFacilityList(rawList.take(30).toList());
+    return rawList;
   }
 
   List<HealthFacility> _normalizeFacilityList(List<_ParsedFacility> limited) {
@@ -958,7 +1059,7 @@ out center 60;
                         ),
                         SizedBox(width: 6),
                         Text(
-                          'OpenStreetMap · 9 km',
+                          'Helavio Maps · Terdekat',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,

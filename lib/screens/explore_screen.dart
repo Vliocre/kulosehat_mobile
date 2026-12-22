@@ -478,12 +478,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                   color: HelavioColors.ink,
                                 ),
                                 decoration: const InputDecoration(
+                                  filled: false,
                                   hintText: 'Cari topik, penyakit, atau nutrisi...',
                                   hintStyle: TextStyle(
                                     fontSize: 13.5,
                                     color: HelavioColors.muted,
                                   ),
                                   border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  disabledBorder: InputBorder.none,
                                   isDense: true,
                                   contentPadding: EdgeInsets.symmetric(
                                     vertical: 12,
